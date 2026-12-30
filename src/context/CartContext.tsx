@@ -10,6 +10,7 @@ export type CartItem = {
   quantity: number;
   color?: string;
   size?: string;
+  blouseOption?: string;
 };
 
 type CartContextType = {
@@ -26,25 +27,32 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [isHydrated, setIsHydrated] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
   const [isToastVisible, setIsToastVisible] = useState(false);
 
   // Load from local storage on mount
   useEffect(() => {
-    const savedCart = localStorage.getItem("eutopia_cart");
-    if (savedCart) {
-      try {
+    try {
+      const savedCart = localStorage.getItem("eutopia_cart");
+      if (savedCart) {
         setCartItems(JSON.parse(savedCart));
-      } catch (e) {
-        console.error("Failed to parse cart");
       }
+    } catch (e) {
+      console.error("Failed to parse cart on load:", e);
     }
+    setIsHydrated(true);
   }, []);
 
-  // Save to local storage on change
+  // Sync to local storage only when cartItems change and only after hydration completes
   useEffect(() => {
-    localStorage.setItem("eutopia_cart", JSON.stringify(cartItems));
-  }, [cartItems]);
+    if (!isHydrated) return;
+    try {
+      localStorage.setItem("eutopia_cart", JSON.stringify(cartItems));
+    } catch (e) {
+      console.error("Failed to save cart:", e);
+    }
+  }, [cartItems, isHydrated]);
 
   const addToCart = (item: Omit<CartItem, "quantity">, quantity = 1) => {
     setCartItems((prev) => {
@@ -58,11 +66,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
     });
     
     // Show custom toast notification
-    const formattedName = item.name.length > 25 ? item.name.substring(0, 25) + '...' : item.name;
+    const formattedName = item.name.length > 25 ? item.name.substring(0, 25) + "..." : item.name;
     setToastMsg(`${formattedName} added to cart!`);
     setIsToastVisible(true);
     
-    // Auto hide after 3 seconds
     setTimeout(() => {
       setIsToastVisible(false);
     }, 3000);
@@ -83,6 +90,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const clearCart = () => {
     setCartItems([]);
+    try {
+      localStorage.removeItem("eutopia_cart");
+    } catch (e) {
+      console.error(e);
+    }
   };
 
   const cartTotal = cartItems.reduce((total, item) => total + item.price * item.quantity, 0);
@@ -97,11 +109,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
         className={`fixed bottom-6 right-6 z-[100] bg-brand-dark/95 border border-brand-gold text-brand-gold px-6 py-4 shadow-2xl transition-all duration-500 flex items-center gap-4 ${isToastVisible ? 'translate-y-0 opacity-100' : 'translate-y-12 opacity-0 pointer-events-none'}`}
       >
         <div className="w-8 h-8 rounded-full bg-brand-gold flex items-center justify-center text-brand-dark shrink-0">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+          ✓
         </div>
-        <div className="flex flex-col">
-          <span className="text-xs font-bold uppercase tracking-widest text-brand-gold-light mb-1">Success</span>
-          <span className="text-sm font-medium tracking-wide text-gray-200 capitalize">{toastMsg}</span>
+        <div>
+          <h5 className="font-semibold text-sm text-white">Item Added</h5>
+          <p className="text-xs text-brand-gold/80">{toastMsg}</p>
         </div>
       </div>
     </CartContext.Provider>

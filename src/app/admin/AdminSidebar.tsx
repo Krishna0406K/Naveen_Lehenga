@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { 
   LayoutDashboard, 
   ShoppingBag, 
@@ -13,9 +13,11 @@ import {
   ChevronDown
 } from "lucide-react";
 import { useState } from "react";
+import { clearAdminSession } from "./AdminAuthGuard";
 
 export default function AdminSidebar() {
   const pathname = usePathname();
+  const router = useRouter();
   const [isProductsOpen, setIsProductsOpen] = useState(true);
 
   const isActive = (path: string) => pathname === path;
@@ -103,10 +105,16 @@ export default function AdminSidebar() {
 
       {/* Logout */}
       <div className="p-4 border-t border-gray-200 shrink-0">
-        <Link href="/" className="flex items-center gap-3 px-3 py-2 rounded-md text-red-600 hover:bg-red-50 transition-colors">
+        <button
+          onClick={() => {
+            clearAdminSession();
+            router.replace("/admin/login");
+          }}
+          className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-red-600 hover:bg-red-50 transition-colors text-left font-medium"
+        >
           <LogOut className="w-5 h-5" />
-          <span className="font-medium">Logout</span>
-        </Link>
+          <span>Sign Out</span>
+        </button>
       </div>
     </div>
   );

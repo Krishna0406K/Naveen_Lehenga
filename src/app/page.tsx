@@ -6,96 +6,75 @@ import { useState, useEffect, useRef } from "react";
 import { Heart, ShoppingCart } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 
+// Authentic, pre-optimized Cloudinary images for instant zero-latency first render
 const defaultCategories = [
-  { id: "sarees", name: "SAREES", image: "https://images.unsplash.com/photo-1610030469983-98e550d615ef?auto=format&fit=crop&q=80&w=400&h=600" },
-  { id: "suits", name: "SUITS", image: "https://images.unsplash.com/photo-1583391733958-6751046747b0?auto=format&fit=crop&q=80&w=400&h=600" },
-  { id: "lehenga", name: "LEHENGA", image: "https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&q=80&w=400&h=600" },
-  { id: "kurtis", name: "KURTIS", image: "https://images.unsplash.com/photo-1629881640539-7df9452b419b?auto=format&fit=crop&q=80&w=400&h=600" },
-  { id: "dupattas", name: "DUPATTAS", image: "https://images.unsplash.com/photo-1601058694080-60b6d2105191?auto=format&fit=crop&q=80&w=400&h=600" },
-  { id: "fulkaris", name: "FULKARIS", image: "https://images.unsplash.com/photo-1603417772186-30be28eb0008?auto=format&fit=crop&q=80&w=400&h=600" },
-  { id: "sherwani", name: "SHERWANI", image: "https://images.unsplash.com/photo-1582298716388-c7117e335759?auto=format&fit=crop&q=80&w=400&h=600" },
+  { id: "sarees", name: "SAREES", href: "/products?category=sarees", image: "https://res.cloudinary.com/dsqjawcbo/image/upload/f_auto,q_auto,w_600/v1790925782/kons56irc4d6twwt3808.jpg" },
+  { id: "suits", name: "SUITS", href: "/products?category=suits", image: "https://res.cloudinary.com/dsqjawcbo/image/upload/f_auto,q_auto,w_600/v1790933784/jci0hou8w1znvyrrl7zq.jpg" },
+  { id: "lehenga", name: "LEHENGA", href: "/products?category=lehenga", image: "https://res.cloudinary.com/dsqjawcbo/image/upload/f_auto,q_auto,w_600/v1790933718/nay7iddqlay1wtaz1rpr.jpg" },
+  { id: "kurtis", name: "KURTIS", href: "/products?category=kurtis", image: "https://res.cloudinary.com/dsqjawcbo/image/upload/f_auto,q_auto,w_600/v1790933623/zbqbsj1nqjpmpxdw0jug.webp" },
+  { id: "dupattas", name: "DUPATTAS", href: "/products?category=dupattas", image: "https://res.cloudinary.com/dsqjawcbo/image/upload/f_auto,q_auto,w_600/v1790925782/reuuyqoftd5s297h2gnq.jpg" },
+  { id: "fulkaris", name: "FULKARIS", href: "/products?category=fulkaris", image: "https://res.cloudinary.com/dsqjawcbo/image/upload/f_auto,q_auto,w_600/v1790933783/dpbkjavasooeuc1bjw3g.jpg" },
+  { id: "bride-lehenga", name: "BRIDE LEHENGA", href: "/wedding/bride-lehenga", image: "https://res.cloudinary.com/dsqjawcbo/image/upload/f_auto,q_auto,w_600/v1790933718/wfawa9zrfxoryydp26qd.jpg" },
+  { id: "groom-sherwani", name: "GROOM SHERWANI", href: "/wedding/groom-sherwani", image: "https://images.unsplash.com/photo-1617627143750-d86bc21e42bb?auto=format&fit=crop&q=80&w=800" },
 ];
 
 const defaultBestSellers = [
-  { id: "1", name: "Royal Georgette Saree", price: 4999, image: "https://images.unsplash.com/photo-1610030469983-98e550d615ef?auto=format&fit=crop&q=80&w=400&h=600" },
-  { id: "2", name: "Embroidered Kurti Set", price: 3499, image: "https://images.unsplash.com/photo-1583391733958-6751046747b0?auto=format&fit=crop&q=80&w=400&h=600" },
-  { id: "3", name: "Designer Lehenga Set", price: 12999, image: "https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&q=80&w=400&h=600" },
-  { id: "4", name: "Chikankari Suit Set", price: 2999, image: "https://images.unsplash.com/photo-1629881640539-7df9452b419b?auto=format&fit=crop&q=80&w=400&h=600" },
+  { id: "kons56irc4d6twwt3808", name: "Royal Zari Silk Saree", category: "Sarees", price: 4999, image: "https://res.cloudinary.com/dsqjawcbo/image/upload/f_auto,q_auto,w_600/v1790925782/kons56irc4d6twwt3808.jpg" },
+  { id: "wfawa9zrfxoryydp26qd", name: "Imperial Zardozi Bridal Lehenga", category: "Bride Lehenga", price: 24999, image: "https://res.cloudinary.com/dsqjawcbo/image/upload/f_auto,q_auto,w_600/v1790933718/wfawa9zrfxoryydp26qd.jpg" },
+  { id: "zbqbsj1nqjpmpxdw0jug", name: "Handcrafted Festive Kurti Set", category: "Kurtis", price: 3499, image: "https://res.cloudinary.com/dsqjawcbo/image/upload/f_auto,q_auto,w_600/v1790933623/zbqbsj1nqjpmpxdw0jug.webp" },
+  { id: "jci0hou8w1znvyrrl7zq", name: "Chanderi Embroidered Suit Set", category: "Suits", price: 4299, image: "https://res.cloudinary.com/dsqjawcbo/image/upload/f_auto,q_auto,w_600/v1790933784/jci0hou8w1znvyrrl7zq.jpg" },
 ];
+
+// In-memory module-level persistent cache across route navigations
+let cachedCategoriesData: any[] | null = null;
+let cachedBestSellersData: any[] | null = null;
+let isHomepageDataFetched = false;
 
 export default function Home() {
   const { addToCart } = useCart();
-  const [categories, setCategories] = useState(defaultCategories);
-  const [bestSellers, setBestSellers] = useState(defaultBestSellers);
+  // Initialize with cached data if user is returning from another page (0ms render time)
+  const [categories, setCategories] = useState<any[]>(() => cachedCategoriesData || defaultCategories);
+  const [bestSellers, setBestSellers] = useState<any[]>(() => cachedBestSellersData || defaultBestSellers);
 
   useEffect(() => {
-    async function fetchHomepageData() {
+    let isMounted = true;
+
+    async function loadHomepageData() {
       try {
-        const [sareesRes, suitsRes, lehengaRes, kurtisRes, dupattasRes, fulkarisRes, sherwaniRes] = await Promise.all([
-          fetch("/api/media/sarees", { cache: "no-store" }).then(r => r.json()),
-          fetch("/api/media/suits", { cache: "no-store" }).then(r => r.json()),
-          fetch("/api/media/lehenga", { cache: "no-store" }).then(r => r.json()),
-          fetch("/api/media/kurtis", { cache: "no-store" }).then(r => r.json()),
-          fetch("/api/media/dupattas", { cache: "no-store" }).then(r => r.json()),
-          fetch("/api/media/fulkaris", { cache: "no-store" }).then(r => r.json()),
-          fetch("/api/media/sherwani", { cache: "no-store" }).then(r => r.json())
-        ]);
-        
-        const getFirstImage = (res: any, fallback: string) => 
-          res.media && res.media.length > 0 ? res.media[0].secure_url.replace("/upload/", "/upload/w_400,f_auto,q_auto/") : fallback;
+        const res = await fetch("/api/media/homepage", {
+          cache: "no-store"
+        });
+        if (!res.ok) return;
+        const data = await res.json();
 
-        setCategories([
-          { id: "sarees", name: "SAREES", image: getFirstImage(sareesRes, defaultCategories[0].image) },
-          { id: "suits", name: "SUITS", image: getFirstImage(suitsRes, defaultCategories[1].image) },
-          { id: "lehenga", name: "LEHENGA", image: getFirstImage(lehengaRes, defaultCategories[2].image) },
-          { id: "kurtis", name: "KURTIS", image: getFirstImage(kurtisRes, defaultCategories[3].image) },
-          { id: "dupattas", name: "DUPATTAS", image: getFirstImage(dupattasRes, defaultCategories[4].image) },
-          { id: "fulkaris", name: "FULKARIS", image: getFirstImage(fulkarisRes, defaultCategories[5].image) },
-          { id: "sherwani", name: "SHERWANI", image: getFirstImage(sherwaniRes, defaultCategories[6].image) },
-        ]);
-
-        const allMedia = [
-          ...(sareesRes.media || []),
-          ...(lehengaRes.media || []),
-          ...(kurtisRes.media || []),
-          ...(suitsRes.media || []),
-          ...(dupattasRes.media || []),
-          ...(fulkarisRes.media || []),
-          ...(sherwaniRes.media || [])
-        ];
-
-        if (allMedia.length > 0) {
-          // Shuffle or take first from each
-          const picked = [
-            sareesRes.media?.[0], 
-            lehengaRes.media?.[0], 
-            kurtisRes.media?.[0], 
-            suitsRes.media?.[0],
-            dupattasRes.media?.[0],
-            fulkarisRes.media?.[0],
-            sherwaniRes.media?.[0]
-          ].filter(Boolean);
-
-          // If we don't have 4 distinct categories, just fill with whatever we have
-          while(picked.length < 4 && allMedia.length > picked.length) {
-            const nextItem = allMedia.find(m => !picked.includes(m));
-            if(nextItem) picked.push(nextItem);
-            else break;
-          }
-
-          setBestSellers(picked.map((m: any) => ({
-            id: m.public_id,
-            name: m.public_id.split('/').pop().replace(/-/g, ' ').replace(/_/g, ' '),
-            price: 3499 + (Math.floor(Math.random() * 3) * 1000), // Random realistic price
-            image: m.secure_url.replace("/upload/", "/upload/w_400,f_auto,q_auto/")
-          })));
+        if (isMounted && data.categories && data.categories.length > 0) {
+          cachedCategoriesData = data.categories;
+          cachedBestSellersData = data.bestSellers;
+          setCategories(data.categories);
+          setBestSellers(data.bestSellers);
         }
-
       } catch (err) {
-        console.error("Error fetching homepage images:", err);
+        console.warn("Background homepage refresh non-critical:", err);
       }
     }
-    fetchHomepageData();
+
+    loadHomepageData();
+
+    const handleSync = () => {
+      loadHomepageData();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('naveen_products_updated', handleSync);
+      window.addEventListener('storage', handleSync);
+    }
+
+    return () => {
+      isMounted = false;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('naveen_products_updated', handleSync);
+        window.removeEventListener('storage', handleSync);
+      }
+    };
   }, []);
 
   return (
@@ -169,9 +148,17 @@ export default function Home() {
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {categories.map((cat) => (
-              <Link href={`/products?category=${cat.id}`} key={cat.id} className="group block relative aspect-[3/4] overflow-hidden border border-brand-gold/20">
-                <Image src={cat.image} alt={cat.name} fill className="object-cover group-hover:scale-105 transition-transform duration-700" sizes="(max-width: 768px) 50vw, 25vw" />
+            {categories.map((cat: any, idx: number) => (
+              <Link href={cat.href || `/products?category=${cat.id}`} key={cat.id} className="group block relative aspect-[3/4] overflow-hidden border border-brand-gold/20 bg-brand-light/30">
+                <Image 
+                  src={cat.image} 
+                  alt={cat.name} 
+                  fill 
+                  priority={idx < 4}
+                  loading={idx < 4 ? "eager" : "lazy"}
+                  sizes="(max-width: 640px) 50vw, (max-width: 1024px) 25vw, 20vw"
+                  className="object-cover group-hover:scale-105 transition-transform duration-700" 
+                />
                 <div className="absolute inset-0 bg-gradient-to-t from-brand-dark via-transparent to-transparent opacity-80" />
                 <div className="absolute bottom-6 left-0 right-0 text-center z-10">
                   <div className="text-brand-gold mb-2 flex justify-center">
@@ -186,6 +173,43 @@ export default function Home() {
         </div>
       </section>
 
+      {/* Royal Wedding Edit Feature Banner */}
+      <section className="py-14 bg-gradient-to-b from-brand-dark to-brand-light/30 border-b border-brand-gold/20 relative">
+        <div className="container mx-auto px-4 md:px-8">
+          <div className="border border-brand-gold/30 bg-black/40 p-6 sm:p-10 text-center relative overflow-hidden">
+            <div className="inline-block border border-brand-gold/50 text-brand-gold text-[10px] uppercase tracking-[0.25em] px-3.5 py-1 mb-3">
+              Royal Wedding Edit 2026
+            </div>
+            <h2 className="text-2xl sm:text-4xl font-serif text-white mb-3">
+              The Royal Wedding Couture
+            </h2>
+            <p className="text-gray-300 text-xs sm:text-sm font-light max-w-xl mx-auto mb-6">
+              Grand bridal lehengas handcrafted in pure zardozi silk, paired with regal raw-silk groom sherwanis. Designed for kings and queens.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-4">
+              <Link 
+                href="/wedding/bride-lehenga"
+                className="bg-brand-gold text-brand-dark font-semibold px-6 py-2.5 text-xs uppercase tracking-widest hover:bg-white transition-colors"
+              >
+                👰 Bride Lehenga Collection
+              </Link>
+              <Link 
+                href="/wedding/groom-sherwani"
+                className="border border-brand-gold text-brand-gold px-6 py-2.5 text-xs uppercase tracking-widest hover:bg-brand-gold hover:text-brand-dark transition-colors"
+              >
+                👑 Groom Sherwani Collection
+              </Link>
+              <Link 
+                href="/wedding"
+                className="text-xs uppercase tracking-widest text-brand-gold-light underline underline-offset-4 hover:text-white transition-colors px-2 py-2.5"
+              >
+                View All Wedding &rarr;
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Best Sellers Section */}
       <section className="py-16 border-b border-brand-gold/20">
         <div className="container mx-auto px-4 md:px-8">
@@ -196,16 +220,22 @@ export default function Home() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6">
-            {bestSellers.map((product) => (
+            {bestSellers.map((product: any) => (
               <div key={product.id} className="group border border-brand-gold/20 bg-brand-light flex flex-col relative">
-                <Link href={`/product/${encodeURIComponent(product.id)}`} className="block relative aspect-[3/4] overflow-hidden">
-                  <Image src={product.image} alt={product.name} fill className="object-cover group-hover:scale-105 transition-transform duration-700" sizes="(max-width: 768px) 100vw, 25vw" />
+                <Link href={`/product/${encodeURIComponent(product.id)}${product.category ? `?category=${encodeURIComponent(product.category)}` : ''}`} className="block relative aspect-[3/4] overflow-hidden bg-brand-light/30">
+                  <Image 
+                    src={product.image} 
+                    alt={product.name} 
+                    fill 
+                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                    className="object-cover group-hover:scale-105 transition-transform duration-700" 
+                  />
                 </Link>
                 <button className="absolute top-3 left-3 text-brand-gold hover:text-white z-10">
                   <Heart className="w-5 h-5" />
                 </button>
                 <div className="p-4 flex flex-col flex-grow">
-                  <Link href={`/product/${encodeURIComponent(product.id)}`} className="hover:text-brand-gold transition-colors">
+                  <Link href={`/product/${encodeURIComponent(product.id)}${product.category ? `?category=${encodeURIComponent(product.category)}` : ''}`} className="hover:text-brand-gold transition-colors">
                     <h3 className="text-sm text-gray-200 font-medium line-clamp-1 mb-2 capitalize">{product.name}</h3>
                   </Link>
                   <div className="text-brand-gold font-bold mb-4">₹ {product.price.toLocaleString("en-IN")}</div>

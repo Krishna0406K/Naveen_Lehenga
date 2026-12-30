@@ -1,8 +1,9 @@
 "use client";
 
-import { createContext, useContext, useState, ReactNode, useEffect } from "react";
+import { createContext, useContext, useState, ReactNode, useEffect, useCallback } from "react";
+import { adminApi } from "@/lib/api";
 
-type Product = {
+export type Product = {
   id: string;
   name: string;
   category: string;
@@ -10,16 +11,35 @@ type Product = {
   stock: number;
   status: string;
   image: string;
+  images?: string[];
   mrp?: number;
+  description?: string;
+  fabric?: string;
 };
 
-type Order = {
+export type Order = {
   id: string;
   customer: string;
   product: string;
   amount: number;
   status: string;
   date: string;
+  timestamp?: number;
+  phone?: string;
+  email?: string;
+  address?: string;
+  paymentMethod?: string;
+  items?: Array<{
+    id?: string;
+    name: string;
+    price: number;
+    quantity: number;
+    size?: string;
+    color?: string;
+    blouseOption?: string;
+    image?: string;
+    category?: string;
+  }>;
 };
 
 export type Customer = {
@@ -35,85 +55,309 @@ export type Customer = {
 
 type AdminContextType = {
   products: Product[];
-  addProduct: (product: Product) => void;
-  updateProductStock: (id: string, newStock: number) => void;
-  deleteProduct: (id: string) => void;
+  addProduct: (product: Product) => Promise<void>;
+  updateProductStock: (id: string, newStock: number) => Promise<void>;
+  deleteProduct: (id: string) => Promise<void>;
   orders: Order[];
-  updateOrderStatus: (id: string, newStatus: string) => void;
+  addOrder: (order: Order) => Promise<void>;
+  updateOrderStatus: (id: string, newStatus: string) => Promise<void>;
   customers: Customer[];
+  addCustomer: (customer: Customer) => Promise<void>;
+  refreshFromStorage: () => Promise<void>;
+  isLoading: boolean;
+  error: string | null;
 };
 
 const AdminContext = createContext<AdminContextType | undefined>(undefined);
 
-const initialProducts: Product[] = [
-  { id: "p1", name: "Red Banarasi Saree", category: "Sarees", price: 4999, stock: 12, status: "In Stock", image: "/hero.jpg" },
-  { id: "p2", name: "Designer Lehenga", category: "Lehenga", price: 8499, stock: 3, status: "Low Stock", image: "/hero.jpg" },
-  { id: "p3", name: "Pink Kurti", category: "Kurtis", price: 1299, stock: 0, status: "Out of Stock", image: "/hero.jpg" },
-  { id: "p4", name: "Blue Silk Saree", category: "Sarees", price: 3499, stock: 25, status: "In Stock", image: "/hero.jpg" },
-  { id: "p5", name: "Yellow Cotton Suit", category: "Suits", price: 2199, stock: 8, status: "In Stock", image: "/hero.jpg" },
-];
+function mapBackendProduct(p: any): Product {
+  const img = p.images?.[0]?.url || p.images?.[0] || p.image || "/hero.jpg";
+  const stock = typeof p.stock === "number" ? p.stock : 0;
+  const status = stock === 0 ? "Out of Stock" : stock <= 5 ? "Low Stock" : "In Stock";
+  return {
+    id: p.id || p._id,
+    name: p.title || p.name || "Untitled Product",
+    category: p.category ? p.category.charAt(0).toUpperCase() + p.category.slice(1) : "Sarees",
+    price: Number(p.price) || 0,
+    mrp: p.mrp ? Number(p.mrp) : undefined,
+    stock,
+    status,
+    image: img,
+    description: p.description || ""
+  };
+}
 
-const initialOrders: Order[] = [
-  { id: "#ORD-1024", customer: "Rahul Sharma", product: "Banarasi Silk Saree", amount: 4999, status: "Processing", date: "02 Oct 2026" },
-  { id: "#ORD-1023", customer: "Priya Singh", product: "Designer Lehenga", amount: 8499, status: "Shipped", date: "02 Oct 2026" },
-  { id: "#ORD-1022", customer: "Anjali Gupta", product: "Cotton Kurti", amount: 1299, status: "Delivered", date: "01 Oct 2026" },
-  { id: "#ORD-1021", customer: "Vikram Mehta", product: "Blue Silk Saree", amount: 3499, status: "Pending", date: "30 Sep 2026" },
-];
+function mapBackendOrder(o: any): Order {
+  const addr = typeof o.shipping_address === "object" && o.shipping_address !== null
+    ? Object.values(o.shipping_address).filter(Boolean).join(", ")
+    : String(o.shipping_address || o.address || "");
 
-const initialCustomers: Customer[] = [
-  { id: "C101", name: "Rahul Sharma", email: "rahul@example.com", phone: "+91 98765 43210", address: "Delhi", orders: 4, spent: 24500, lastOrder: "02 Oct 2026" },
-  { id: "C102", name: "Priya Singh", email: "priya@example.com", phone: "+91 98765 43211", address: "Mumbai", orders: 2, spent: 12000, lastOrder: "01 Oct 2026" },
-];
+  const firstItem = o.items?.[0];
+  const productName = firstItem?.title || firstItem?.name || o.product || "Ordered Item";
+  const moreCount = (o.items?.length || 1) - 1;
+  const productDisplay = moreCount > 0 ? `${productName} +${moreCount} more` : productName;
+
+  let createdDate = "";
+  let orderTimestamp = 0;
+
+  const rawDate = o.created_at || o.createdAt || o.date;
+  if (rawDate) {
+    const d = new Date(rawDate);
+    if (!isNaN(d.getTime())) {
+      orderTimestamp = d.getTime();
+      createdDate = d.toLocaleString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true
+      });
+    } else {
+      createdDate = String(rawDate);
+      orderTimestamp = o.timestamp || 0;
+    }
+  } else {
+    const now = new Date();
+    orderTimestamp = now.getTime();
+    createdDate = now.toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true
+    });
+  }
+
+  const rawStatus = o.status || "Pending";
+  const status = rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1).toLowerCase();
+
+  return {
+    id: String(o.order_number || o.id || '').replace(/^#/, '').trim(),
+    customer: o.customer_name || o.customer || "Guest Customer",
+    product: productDisplay,
+    amount: parseFloat(o.total_amount || o.amount || 0),
+    status,
+    date: createdDate,
+    timestamp: o.timestamp || orderTimestamp,
+    phone: o.customer_phone || o.phone || "",
+    email: o.customer_email || o.email || "",
+    address: addr,
+    paymentMethod: (o.payment_method || o.paymentMethod || "COD").toUpperCase(),
+    items: (o.items || []).map((it: any) => ({
+      id: it.id || it.product_id,
+      name: it.title || it.name || "Item",
+      price: parseFloat(it.price || 0),
+      quantity: Number(it.quantity) || 1,
+      size: it.size,
+      color: it.color,
+      blouseOption: it.blouse_option || it.blouseOption,
+      image: it.image_url || it.image || "",
+      category: it.category || ""
+    }))
+  };
+}
+
+function mapBackendCustomer(u: any, ordersList: Order[] = []): Customer {
+  const cleanPhone = (u.phone || "").replace(/^\+/, "");
+  const userOrders = ordersList.filter(o => 
+    (o.phone && o.phone.replace(/^\+/, "").includes(cleanPhone)) ||
+    (u.name && o.customer.toLowerCase().includes(u.name.toLowerCase()))
+  );
+  const totalSpent = userOrders.reduce((sum, o) => sum + o.amount, 0);
+  const primaryAddr = u.addresses?.[0]
+    ? `${u.addresses[0].addressLine1 || ""}, ${u.addresses[0].city || ""}, ${u.addresses[0].state || ""}`.replace(/^,\s*|,\s*$/g, "")
+    : (u.address || "Jaipur, India");
+
+  return {
+    id: u.id || u._id || `C-${u.phone?.slice(-4) || "000"}`,
+    name: u.name || "Customer",
+    email: u.email || `${cleanPhone || "customer"}@example.com`,
+    phone: u.phone ? (u.phone.startsWith("+") ? u.phone : `+${u.phone}`) : "",
+    address: primaryAddr,
+    orders: userOrders.length,
+    spent: totalSpent,
+    lastOrder: userOrders[0]?.date || "Recent"
+  };
+}
 
 export function AdminProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    // Load from local storage or use initial data
-    const savedProducts = localStorage.getItem("admin_products");
-    if (savedProducts) {
-      setProducts(JSON.parse(savedProducts));
-    } else {
-      setProducts(initialProducts);
-      localStorage.setItem("admin_products", JSON.stringify(initialProducts));
-    }
+  const loadData = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const [prodsRes, ordersRes, usersRes] = await Promise.allSettled([
+        adminApi.getProducts({ limit: 50 }),
+        adminApi.getOrders({ limit: 50 }),
+        adminApi.getUsers({ limit: 50 })
+      ]);
 
-    const savedOrders = localStorage.getItem("admin_orders");
-    if (savedOrders) {
-      setOrders(JSON.parse(savedOrders));
-    } else {
-      setOrders(initialOrders);
-      localStorage.setItem("admin_orders", JSON.stringify(initialOrders));
-    }
+      let loadedOrders: Order[] = [];
+      if (ordersRes.status === "fulfilled" && ordersRes.value?.orders) {
+        loadedOrders = ordersRes.value.orders.map(mapBackendOrder);
+      }
 
-    const savedCustomers = localStorage.getItem("admin_customers");
-    if (savedCustomers) {
-      setCustomers(JSON.parse(savedCustomers));
-    } else {
-      setCustomers(initialCustomers);
-      localStorage.setItem("admin_customers", JSON.stringify(initialCustomers));
+      // Also merge any offline/local fallback orders from localStorage
+      try {
+        const localOrders = JSON.parse(localStorage.getItem("admin_orders") || "[]");
+        localOrders.forEach((lo: any) => {
+          const cleanLoId = String(lo.id || '').replace(/^#/, '').trim();
+          if (cleanLoId) {
+            const existingIdx = loadedOrders.findIndex(o => o.id === cleanLoId);
+            if (existingIdx >= 0) {
+              const existingOrder = loadedOrders[existingIdx];
+              const hasTimeInLo = lo.date && lo.date.includes(":");
+              const dateToUse = hasTimeInLo ? lo.date : (existingOrder.date || lo.date);
+              const tsToUse = lo.timestamp || existingOrder.timestamp || (lo.date ? new Date(lo.date).getTime() : Date.now());
+
+              loadedOrders[existingIdx] = {
+                ...existingOrder,
+                ...lo,
+                id: cleanLoId,
+                status: lo.status || existingOrder.status,
+                timestamp: tsToUse,
+                date: dateToUse
+              };
+            } else {
+              let ts = lo.timestamp;
+              let dateStr = lo.date;
+              if (!ts && dateStr) {
+                const parsed = new Date(dateStr).getTime();
+                if (!isNaN(parsed)) ts = parsed;
+              }
+              if (!ts) ts = Date.now();
+
+              loadedOrders.push({
+                ...lo,
+                id: cleanLoId,
+                timestamp: ts,
+                date: dateStr || new Date(ts).toLocaleString("en-IN", {
+                  day: "2-digit",
+                  month: "short",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hour12: true
+                })
+              });
+            }
+          }
+        });
+      } catch (e) {}
+
+      // SORT ORDERS: Newest orders first (highest timestamp at index 0)
+      loadedOrders.sort((a, b) => {
+        const tA = Number(a.timestamp) || (a.date ? new Date(a.date).getTime() : 0);
+        const tB = Number(b.timestamp) || (b.date ? new Date(b.date).getTime() : 0);
+        return tB - tA;
+      });
+
+      setOrders(loadedOrders);
+
+      if (prodsRes.status === "fulfilled" && prodsRes.value?.products) {
+        const loadedProducts = prodsRes.value.products.map(mapBackendProduct);
+        setProducts(loadedProducts);
+      }
+
+      if (usersRes.status === "fulfilled" && usersRes.value?.users) {
+        const loadedCustomers = usersRes.value.users.map((u: any) => mapBackendCustomer(u, loadedOrders));
+        setCustomers(loadedCustomers);
+      }
+    } catch (err: any) {
+      console.error("Failed to load real data from backend:", err);
+      setError(err.message || "Failed to connect to backend");
+    } finally {
+      setIsLoading(false);
     }
   }, []);
 
-  const saveProducts = (newProducts: Product[]) => {
-    setProducts(newProducts);
-    localStorage.setItem("admin_products", JSON.stringify(newProducts));
+  useEffect(() => {
+    loadData();
+
+    // Listen to real-time order creation & status updates across tabs
+    const handleOrderSync = () => {
+      loadData();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', handleOrderSync);
+      window.addEventListener('naveen_order_updated', handleOrderSync);
+    }
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('storage', handleOrderSync);
+        window.removeEventListener('naveen_order_updated', handleOrderSync);
+      }
+    };
+  }, [loadData]);
+
+  const addProduct = async (product: Product) => {
+    // Optimistic update
+    setProducts(prev => [product, ...prev]);
+    try {
+      let catKey = (product.category || 'sarees').toLowerCase().trim().replace(/\s+/g, '-');
+      let subcategory: string | undefined = undefined;
+
+      if (catKey === 'bride-lehenga') {
+        catKey = 'wedding';
+        subcategory = 'bride-lehenga';
+      } else if (catKey === 'groom-sherwani' || catKey === 'sherwani') {
+        catKey = 'wedding';
+        subcategory = 'groom-sherwani';
+      } else if (catKey === 'fulkaris') {
+        catKey = 'fulkari';
+      }
+
+      const rawImgs = (product.images && product.images.length > 0)
+        ? product.images
+        : [product.image || '/hero.jpg'];
+
+      const allImgs = rawImgs.map((imgUrl, i) => ({
+        url: imgUrl || '/hero.jpg',
+        publicId: `${product.id || 'prod_' + Date.now()}_${i}`,
+        isPrimary: i === 0,
+      }));
+
+      const desc = (product.description && product.description.trim().length >= 10)
+        ? product.description.trim()
+        : `Luxury handcrafted ${product.name || 'ethnic wear'} from our exclusive collection.`;
+
+      const numPrice = Number(product.price) || 2999;
+      const numMrp = Number(product.mrp) || numPrice;
+
+      await adminApi.createProduct({
+        title: product.name || 'Ethnic Wear',
+        description: desc,
+        category: catKey,
+        subcategory,
+        price: numPrice,
+        mrp: numMrp,
+        stock: product.stock !== undefined ? Number(product.stock) : 10,
+        images: allImgs,
+        fabric: product.fabric || undefined,
+      });
+
+      await loadData();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('naveen_products_updated'));
+      }
+    } catch (err: any) {
+      console.error("Error creating product on backend:", err);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('naveen_products_updated'));
+      }
+    }
   };
 
-  const saveOrders = (newOrders: Order[]) => {
-    setOrders(newOrders);
-    localStorage.setItem("admin_orders", JSON.stringify(newOrders));
-  };
-
-  const addProduct = (product: Product) => {
-    saveProducts([product, ...products]);
-  };
-
-  const updateProductStock = (id: string, newStock: number) => {
-    saveProducts(
-      products.map((p) => {
+  const updateProductStock = async (id: string, newStock: number) => {
+    setProducts(prev =>
+      prev.map(p => {
         if (p.id === id) {
           const status = newStock === 0 ? "Out of Stock" : newStock <= 5 ? "Low Stock" : "In Stock";
           return { ...p, stock: newStock, status };
@@ -121,29 +365,120 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         return p;
       })
     );
+    try {
+      await adminApi.updateStock(id, newStock);
+    } catch (err: any) {
+      console.error("Error updating stock on backend:", err);
+    }
   };
 
-  const deleteProduct = (id: string) => {
-    saveProducts(products.filter((p) => p.id !== id));
+  const deleteProduct = async (id: string) => {
+    setProducts(prev => prev.filter(p => p.id !== id));
+    try {
+      await adminApi.deleteProduct(id);
+    } catch (err: any) {
+      console.error("Error deleting product on backend:", err);
+    }
   };
 
-  const updateOrderStatus = (id: string, newStatus: string) => {
-    saveOrders(
-      orders.map((o) => o.id === id ? { ...o, status: newStatus } : o)
+  const updateOrderStatus = async (id: string, newStatus: string) => {
+    const cleanId = String(id || '').replace(/^#/, '').trim();
+    if (!cleanId) return;
+
+    const formattedStatus = newStatus.charAt(0).toUpperCase() + newStatus.slice(1).toLowerCase();
+
+    // 1. Update React state in AdminContext
+    setOrders(prev =>
+      prev.map(o => {
+        const oId = String(o.id || '').replace(/^#/, '').trim();
+        return (oId === cleanId || o.id === id) ? { ...o, status: formattedStatus } : o;
+      })
     );
+
+    // 2. Update admin_orders in localStorage
+    try {
+      const localOrders = JSON.parse(localStorage.getItem("admin_orders") || "[]");
+      const updatedLocal = localOrders.map((o: any) => {
+        const oId = String(o.id || '').replace(/^#/, '').trim();
+        return (oId === cleanId || o.id === id) ? { ...o, id: cleanId, status: formattedStatus } : o;
+      });
+      localStorage.setItem("admin_orders", JSON.stringify(updatedLocal));
+    } catch (e) {}
+
+    // 3. Update user_orders in localStorage so user profile reflects status immediately
+    try {
+      const userOrders = JSON.parse(localStorage.getItem("user_orders") || "[]");
+      const updatedUserOrders = userOrders.map((o: any) => {
+        const oId = String(o.id || '').replace(/^#/, '').trim();
+        return (oId === cleanId || o.id === id) ? { ...o, status: formattedStatus } : o;
+      });
+      localStorage.setItem("user_orders", JSON.stringify(updatedUserOrders));
+    } catch (e) {}
+
+    // 4. Update naveen_active_order in storage if active
+    try {
+      if (typeof window !== 'undefined') {
+        [sessionStorage, localStorage].forEach(store => {
+          const activeStr = store.getItem("naveen_active_order");
+          if (activeStr) {
+            const parsed = JSON.parse(activeStr);
+            const pId = String(parsed?.id || '').replace(/^#/, '').trim();
+            if (pId === cleanId || parsed?.id === id) {
+              parsed.status = formattedStatus;
+              store.setItem("naveen_active_order", JSON.stringify(parsed));
+            }
+          }
+        });
+      }
+    } catch (e) {}
+
+    // 5. Notify open tabs and Profile component listeners
+    try {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('storage'));
+        window.dispatchEvent(new CustomEvent('naveen_order_updated', {
+          detail: { orderId: cleanId, status: formattedStatus }
+        }));
+      }
+    } catch (e) {}
+
+    // 6. Update database via backend microservice
+    try {
+      await adminApi.updateOrderStatus(cleanId, newStatus.toLowerCase());
+    } catch (err: any) {
+      console.error("Error updating order status on backend:", err);
+    }
+  };
+
+  const addOrder = async (order: Order) => {
+    setOrders(prev => [order, ...prev.filter(o => o.id !== order.id)]);
+  };
+
+  const addCustomer = async (customer: Customer) => {
+    setCustomers(prev => [customer, ...prev.filter(c => c.phone !== customer.phone)]);
   };
 
   return (
-    <AdminContext.Provider value={{ 
-      products, addProduct, updateProductStock, deleteProduct,
-      orders, updateOrderStatus,
-      customers
-    }}>
+    <AdminContext.Provider
+      value={{
+        products,
+        addProduct,
+        updateProductStock,
+        deleteProduct,
+        orders,
+        addOrder,
+        updateOrderStatus,
+        customers,
+        addCustomer,
+        refreshFromStorage: loadData,
+        isLoading,
+        error
+      }}
+    >
       {children}
     </AdminContext.Provider>
   );
 }
-
 
 export function useAdmin() {
   const context = useContext(AdminContext);

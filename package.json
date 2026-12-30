@@ -4,11 +4,14 @@
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",
+    "backend": "node scripts/start-services.js",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:backend": "node services/user-service/tests/user.test.js && node services/product-service/tests/product.test.js && node services/order-service/tests/order.test.js && node services/payment-service/tests/payment.test.js && node services/admin-service/tests/admin.test.js"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
     "cloudinary": "^2.11.0",
     "clsx": "^2.1.1",
     "framer-motion": "^13.5.0",

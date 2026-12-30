@@ -1,0 +1,10 @@
+{
+  "name": "@naveen/shared-validation",
+  "version": "1.0.0",
+  "description": "Shared Zod validation schemas for Naveen e-commerce services",
+  "main": "src/index.js",
+  "type": "commonjs",
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@naveen/shared-utils",
+  "version": "1.0.0",
+  "description": "Shared utilities, structured logging, errors and response helpers for Naveen services",
+  "main": "src/index.js",
+  "type": "commonjs",
+  "dependencies": {
+    "pino": "^9.6.0",
+    "pino-pretty": "^13.0.0"
+  }
+}

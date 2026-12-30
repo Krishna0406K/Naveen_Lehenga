@@ -56,11 +56,12 @@ export default function AdminProducts() {
             <option value="All">All Categories</option>
             <option value="Sarees">Sarees</option>
             <option value="Suits">Suits</option>
-            <option value="Lehenga">Lehenga</option>
+            <option value="Lehenga">Lehenga (Casual & Festive)</option>
             <option value="Kurtis">Kurtis</option>
             <option value="Dupattas">Dupattas</option>
             <option value="Fulkaris">Fulkaris</option>
-            <option value="Sherwani">Sherwani</option>
+            <option value="Bride Lehenga">👰 Bride Lehenga (Wedding)</option>
+            <option value="Groom Sherwani">👑 Groom Sherwani (Wedding)</option>
           </select>
         </div>
       </div>

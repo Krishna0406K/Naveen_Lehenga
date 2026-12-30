@@ -1,0 +1,26 @@
+{
+  "name": "@naveen/product-service",
+  "version": "1.0.0",
+  "description": "Product catalog, Cloudinary image management, and caching service",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "test": "node tests/product.test.js"
+  },
+  "dependencies": {
+    "@naveen/shared-utils": "file:../../packages/shared-utils",
+    "@naveen/shared-validation": "file:../../packages/shared-validation",
+    "cloudinary": "^2.5.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.10.1",
+    "multer": "^1.4.5-lts.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}

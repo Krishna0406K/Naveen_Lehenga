@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
-import { Search, User, ShoppingBag, Menu } from "lucide-react";
-import { useState } from "react";
+import { usePathname, useSearchParams, useRouter } from "next/navigation";
+import { Search, User, ShoppingBag, Menu, ChevronDown, X } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
 import { useCart } from "@/context/CartContext";
 
 const FacebookIcon = () => (
@@ -20,11 +20,59 @@ const YoutubeIcon = () => (
 );
 
 export default function Header() {
+  const router = useRouter();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [mounted, setMounted] = useState(false);
   const { cartCount } = useCart();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const currentCategory = searchParams?.get("category");
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (isSearchOpen) {
+      setTimeout(() => {
+        searchInputRef.current?.focus();
+      }, 50);
+    }
+  }, [isSearchOpen]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isSearchOpen) {
+        setIsSearchOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isSearchOpen]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const query = searchQuery.trim();
+    if (query) {
+      router.push(`/products?search=${encodeURIComponent(query)}`);
+    } else {
+      router.push("/products");
+    }
+    setIsSearchOpen(false);
+  };
+
+  const handleQuickSearch = (term: string) => {
+    setSearchQuery(term);
+    router.push(`/products?search=${encodeURIComponent(term)}`);
+    setIsSearchOpen(false);
+  };
+
+  if (pathname?.startsWith("/admin")) {
+    return null;
+  }
 
   const isActive = (path: string, categoryQuery?: string) => {
     if (categoryQuery) {
@@ -99,7 +147,44 @@ export default function Header() {
             <li><Link href="/products?category=kurtis" className={getLinkClass("/products", "kurtis")}>Kurtis</Link></li>
             <li><Link href="/products?category=dupattas" className={getLinkClass("/products", "dupattas")}>Dupattas</Link></li>
             <li><Link href="/products?category=fulkaris" className={getLinkClass("/products", "fulkaris")}>Fulkaris</Link></li>
-            <li><Link href="/products?category=sherwani" className={getLinkClass("/products", "sherwani")}>Sherwani</Link></li>
+            
+            {/* Wedding Dropdown with Groom Sherwani & Bride Lehenga */}
+            <li className="relative group">
+              <Link 
+                href="/wedding" 
+                className={`flex items-center gap-1 py-1 ${
+                  pathname.startsWith("/wedding") || currentCategory === "groom-sherwani" || currentCategory === "bride-lehenga"
+                    ? "text-brand-gold border-b border-brand-gold pb-1"
+                    : "hover:text-brand-gold transition-colors"
+                }`}
+              >
+                Wedding
+                <ChevronDown className="w-3 h-3 group-hover:rotate-180 transition-transform duration-200" />
+              </Link>
+              <div className="absolute top-full left-1/2 -translate-x-1/2 pt-2 w-48 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50">
+                <div className="bg-brand-darker border border-brand-gold/30 shadow-2xl py-2 rounded-sm backdrop-blur-md">
+                  <Link 
+                    href="/wedding" 
+                    className="block px-4 py-2 text-[10px] tracking-wider text-brand-gold hover:bg-brand-gold/10 transition-colors border-b border-brand-gold/10 font-bold"
+                  >
+                    All Wedding
+                  </Link>
+                  <Link 
+                    href="/wedding/groom-sherwani" 
+                    className="block px-4 py-2 text-[10px] tracking-wider text-gray-300 hover:text-brand-gold hover:bg-brand-gold/10 transition-colors"
+                  >
+                    Groom Sherwani
+                  </Link>
+                  <Link 
+                    href="/wedding/bride-lehenga" 
+                    className="block px-4 py-2 text-[10px] tracking-wider text-gray-300 hover:text-brand-gold hover:bg-brand-gold/10 transition-colors"
+                  >
+                    Bride Lehenga
+                  </Link>
+                </div>
+              </div>
+            </li>
+
             <li><Link href="/products" className={isActive("/products") && !currentCategory ? "text-brand-gold border-b border-brand-gold pb-1" : "hover:text-brand-gold transition-colors"}>Collections</Link></li>
             <li><Link href="/contact" className={getLinkClass("/contact")}>Contact</Link></li>
           </ul>
@@ -107,7 +192,14 @@ export default function Header() {
 
         {/* Right Icons */}
         <div className="flex items-center gap-4 lg:gap-6">
-          <button className="text-brand-gold-light hover:text-white transition-colors">
+          <button
+            onClick={() => setIsSearchOpen(!isSearchOpen)}
+            className={`transition-colors p-1 rounded ${
+              isSearchOpen ? "text-brand-gold bg-brand-gold/10" : "text-brand-gold-light hover:text-white"
+            }`}
+            aria-label="Search"
+            title="Search products"
+          >
             <Search className="w-5 h-5" />
           </button>
           <Link href="/profile" className="text-brand-gold-light hover:text-white transition-colors">
@@ -115,12 +207,102 @@ export default function Header() {
           </Link>
           <Link href="/cart" className="text-brand-gold-light hover:text-white transition-colors relative">
             <ShoppingBag className="w-5 h-5" />
-            <span className="absolute -top-2 -right-2 bg-brand-gold text-brand-darker w-4 h-4 rounded-full text-[10px] font-bold flex items-center justify-center">{cartCount}</span>
+            <span
+              suppressHydrationWarning
+              className="absolute -top-2 -right-2 bg-brand-gold text-brand-darker w-4 h-4 rounded-full text-[10px] font-bold flex items-center justify-center"
+            >
+              {mounted ? cartCount : 0}
+            </span>
           </Link>
         </div>
       </div>
 
+      {/* Interactive Search Bar / Overlay */}
+      {isSearchOpen && (
+        <div className="border-t border-brand-gold/20 bg-brand-dark/95 backdrop-blur-md px-4 py-4 md:px-8 shadow-2xl transition-all">
+          <div className="max-w-4xl mx-auto">
+            <form onSubmit={handleSearchSubmit} className="relative flex items-center">
+              <Search className="w-5 h-5 text-brand-gold absolute left-4 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search sarees, suits, lehengas, kurtis, fabrics, collections..."
+                className="w-full bg-brand-darker/90 border border-brand-gold/40 text-white placeholder-gray-400 pl-12 pr-28 py-3 rounded-lg focus:outline-none focus:border-brand-gold text-sm tracking-wide shadow-inner"
+              />
+              <div className="absolute right-3 flex items-center gap-2">
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="p-1 text-gray-400 hover:text-white transition-colors"
+                    title="Clear"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="px-3.5 py-1.5 bg-brand-gold text-brand-dark font-semibold text-xs rounded hover:bg-brand-gold-light transition-colors"
+                >
+                  Search
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsSearchOpen(false)}
+                  className="p-1.5 text-gray-400 hover:text-white rounded hover:bg-white/10 transition-colors"
+                  title="Close search"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </form>
+
+            {/* Quick search tags */}
+            <div className="flex items-center gap-2 mt-3 text-xs flex-wrap">
+              <span className="text-gray-400 text-[11px] uppercase tracking-wider">Popular:</span>
+              {["Banarasi Saree", "Bridal Lehenga", "Silk", "Suits", "Kurtis", "Fulkaris", "Dupattas"].map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => handleQuickSearch(tag)}
+                  className="px-2.5 py-1 rounded-full border border-brand-gold/30 text-brand-gold-light hover:border-brand-gold hover:text-white hover:bg-brand-gold/10 transition-colors text-[11px]"
+                >
+                  {tag}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       <nav className={`${isMenuOpen ? "block" : "hidden"} md:hidden bg-brand-darker border-t border-brand-gold/20`}>
+        {/* Mobile Search Input */}
+        <div className="p-4 border-b border-brand-gold/20">
+          <form
+            onSubmit={(e) => {
+              setIsMenuOpen(false);
+              handleSearchSubmit(e);
+            }}
+            className="relative flex items-center"
+          >
+            <Search className="w-4 h-4 text-brand-gold absolute left-3 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search sarees, suits, lehengas..."
+              className="w-full bg-brand-dark border border-brand-gold/30 text-white placeholder-gray-400 pl-9 pr-16 py-2 rounded text-xs focus:outline-none focus:border-brand-gold"
+            />
+            <button
+              type="submit"
+              className="absolute right-1 px-3 py-1 bg-brand-gold text-brand-dark font-semibold text-[11px] rounded"
+            >
+              Go
+            </button>
+          </form>
+        </div>
         <ul className="flex flex-col py-4 text-xs font-medium tracking-widest text-brand-gold-light uppercase px-4 space-y-4">
           <li><Link href="/" onClick={() => setIsMenuOpen(false)} className="block hover:text-brand-gold">Home</Link></li>
           <li><Link href="/products?category=sarees" onClick={() => setIsMenuOpen(false)} className="block hover:text-brand-gold">Sarees</Link></li>
@@ -129,7 +311,34 @@ export default function Header() {
           <li><Link href="/products?category=kurtis" onClick={() => setIsMenuOpen(false)} className="block hover:text-brand-gold">Kurtis</Link></li>
           <li><Link href="/products?category=dupattas" onClick={() => setIsMenuOpen(false)} className="block hover:text-brand-gold">Dupattas</Link></li>
           <li><Link href="/products?category=fulkaris" onClick={() => setIsMenuOpen(false)} className="block hover:text-brand-gold">Fulkaris</Link></li>
-          <li><Link href="/products?category=sherwani" onClick={() => setIsMenuOpen(false)} className="block hover:text-brand-gold">Sherwani</Link></li>
+          
+          {/* Mobile Wedding section */}
+          <div className="border-y border-brand-gold/15 py-3 my-1">
+            <Link 
+              href="/wedding" 
+              onClick={() => setIsMenuOpen(false)} 
+              className="block text-brand-gold font-bold tracking-widest text-xs mb-2"
+            >
+              Wedding Collection
+            </Link>
+            <div className="pl-3 space-y-2 border-l border-brand-gold/30">
+              <Link 
+                href="/wedding/groom-sherwani" 
+                onClick={() => setIsMenuOpen(false)} 
+                className="block text-gray-300 hover:text-brand-gold text-[11px]"
+              >
+                &bull; Groom Sherwani
+              </Link>
+              <Link 
+                href="/wedding/bride-lehenga" 
+                onClick={() => setIsMenuOpen(false)} 
+                className="block text-gray-300 hover:text-brand-gold text-[11px]"
+              >
+                &bull; Bride Lehenga
+              </Link>
+            </div>
+          </div>
+
           <li><Link href="/products" onClick={() => setIsMenuOpen(false)} className="block hover:text-brand-gold">Collections</Link></li>
           <li><Link href="/contact" onClick={() => setIsMenuOpen(false)} className="block hover:text-brand-gold">Contact Us</Link></li>
         </ul>
