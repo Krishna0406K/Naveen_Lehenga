@@ -115,6 +115,7 @@ export default function AddProduct() {
       mrp: formData.mrp ? Number(formData.mrp) : undefined,
       description: formData.description || undefined,
       stock: 10, // Default stock since field is removed
+      status: "Active",
       image: images[0] || "/hero.jpg",
       images: images.length > 0 ? images : [images[0] || "/hero.jpg"],
       fabric: formData.fabric || undefined,
