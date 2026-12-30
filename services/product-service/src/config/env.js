@@ -12,7 +12,10 @@ const env = {
   CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY || '',
   CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET || '',
   REDIS_URL: process.env.REDIS_URL || '',
-  JWT_SECRET: process.env.JWT_SECRET || 'dev_secret_key_naveen_ecommerce_2026'
+  JWT_SECRET: process.env.JWT_SECRET || 'dev_secret_key_naveen_ecommerce_2026',
+  HEALTH_CHECK_TOKEN: process.env.HEALTH_CHECK_TOKEN || '',
+  DB_HEALTH_TIMEOUT_MS: parseInt(process.env.DB_HEALTH_TIMEOUT_MS, 10) || 5000,
+  DB_HEALTH_MAX_RETRIES: Math.min(Math.max(parseInt(process.env.DB_HEALTH_MAX_RETRIES, 10) || 1, 0), 3)
 };
 
 module.exports = env;
