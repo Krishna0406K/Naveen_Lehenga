@@ -6,6 +6,7 @@ const { requestLogger, errorHandler, AppError, ERROR_CODES } = require('@naveen/
 
 const authRoutes = require('./api/routes/auth.routes');
 const userRoutes = require('./api/routes/user.routes');
+const adminConfigRoutes = require('./api/routes/adminConfig.routes');
 const healthRoutes = require('./api/routes/health.routes');
 
 const app = express();
@@ -30,6 +31,7 @@ app.use('/', healthRoutes);
 // API v1 routes
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/users', userRoutes);
+app.use('/api/v1/admin-config', adminConfigRoutes);
 
 // 404 handler
 app.use('*', (req, res, next) => {

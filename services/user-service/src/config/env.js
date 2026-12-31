@@ -1,6 +1,6 @@
 const path = require('path');
 require('dotenv').config();
-require('dotenv').config({ path: path.resolve(__dirname, '../../../.env'), override: true });
+require('dotenv').config({ path: path.resolve(__dirname, '../../../../.env') });
 
 const env = {
   NODE_ENV: process.env.NODE_ENV || 'development',
@@ -13,7 +13,8 @@ const env = {
   SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
   BYPASS_AUTH: process.env.BYPASS_AUTH === 'true',
   BYPASS_OTP: process.env.BYPASS_OTP || '123456',
-  JWT_SECRET: process.env.JWT_SECRET || 'dev_secret_key_naveen_ecommerce_2026'
+  JWT_SECRET: process.env.JWT_SECRET || 'dev_secret_key_naveen_ecommerce_2026',
+  ADMIN_ALLOWED_EMAIL: (process.env.ADMIN_ALLOWED_EMAIL || '').trim().toLowerCase()
 };
 
 module.exports = env;

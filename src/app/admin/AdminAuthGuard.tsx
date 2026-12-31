@@ -1,50 +1,40 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import AdminSidebar from "./AdminSidebar";
+import { adminApi, ApiError } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 
-const THREE_HOURS_MS = 3 * 60 * 60 * 1000; // 3 hours in milliseconds
-export const ADMIN_SESSION_KEY = "naveen_admin_auth";
-export const ALLOWED_ADMIN_EMAIL = "admin1234@gmail.com";
+const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
+export const ADMIN_LAST_ACTIVE_KEY = "naveen_admin_last_active";
 
-export interface AdminSession {
-  email: string;
-  loginTime: number;
-  lastActive: number;
-}
-
-export function getAdminSession(): AdminSession | null {
-  if (typeof window === "undefined") return null;
+export function touchAdminActivity() {
+  if (typeof window === "undefined") return;
   try {
-    const raw = localStorage.getItem(ADMIN_SESSION_KEY);
-    if (!raw) return null;
-    const session: AdminSession = JSON.parse(raw);
-    if (!session || session.email !== ALLOWED_ADMIN_EMAIL) {
-      localStorage.removeItem(ADMIN_SESSION_KEY);
-      return null;
-    }
-    return session;
+    localStorage.setItem(ADMIN_LAST_ACTIVE_KEY, String(Date.now()));
+  } catch {}
+}
+
+export function clearAdminActivity() {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(ADMIN_LAST_ACTIVE_KEY);
+    localStorage.removeItem("naveen_admin_auth");
+  } catch {}
+}
+
+function isInactiveExpired(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = localStorage.getItem(ADMIN_LAST_ACTIVE_KEY);
+    if (!raw) return false;
+    const lastActive = Number(raw);
+    if (!Number.isFinite(lastActive)) return false;
+    return Date.now() - lastActive > THREE_HOURS_MS;
   } catch {
-    localStorage.removeItem(ADMIN_SESSION_KEY);
-    return null;
+    return false;
   }
-}
-
-export function saveAdminSession(email: string) {
-  if (typeof window === "undefined") return;
-  const now = Date.now();
-  const session: AdminSession = {
-    email: email.trim().toLowerCase(),
-    loginTime: now,
-    lastActive: now,
-  };
-  localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
-}
-
-export function clearAdminSession() {
-  if (typeof window === "undefined") return;
-  localStorage.removeItem(ADMIN_SESSION_KEY);
 }
 
 export default function AdminAuthGuard({
@@ -54,95 +44,140 @@ export default function AdminAuthGuard({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const { user, setAuthSession, logout } = useAuth();
   const isLoginPage = pathname === "/admin/login";
 
-  // Check auth status
-  const checkAuth = useCallback(() => {
-    const session = getAdminSession();
-    if (!session) {
-      return { valid: false, expired: false };
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const [adminUser, setAdminUser] = useState<{
+    name?: string;
+    email?: string;
+    avatar?: string;
+  } | null>(null);
+  const [verifyError, setVerifyError] = useState<string>("");
+  const lastVerifiedRef = useRef<number>(0);
+
+  const verifySession = useCallback(async () => {
+    const token = typeof window !== "undefined" ? localStorage.getItem("naveen_token") : null;
+    if (!token) {
+      setIsAuthenticated(false);
+      setAdminUser(null);
+      router.replace("/admin/login");
+      return;
     }
 
-    const now = Date.now();
-    const inactiveDuration = now - session.lastActive;
-
-    // Inactivity timeout check (3 hours)
-    if (inactiveDuration > THREE_HOURS_MS) {
-      clearAdminSession();
-      return { valid: false, expired: true };
+    if (isInactiveExpired()) {
+      clearAdminActivity();
+      logout();
+      setIsAuthenticated(false);
+      setAdminUser(null);
+      router.replace("/admin/login?reason=expired");
+      return;
     }
 
-    // Refresh lastActive timestamp
-    session.lastActive = now;
     try {
-      localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
-    } catch {}
-
-    return { valid: true, expired: false };
-  }, []);
-
-  useEffect(() => {
-    const { valid, expired } = checkAuth();
-
-    if (isLoginPage) {
-      if (valid) {
-        router.replace("/admin");
-      } else {
+      setVerifyError("");
+      const data = await adminApi.verifyAdmin();
+      if (!data?.authorized || !data?.user?.email) {
         setIsAuthenticated(false);
+        setAdminUser(null);
+        router.replace("/admin/login?reason=unauthorized");
+        return;
       }
-    } else {
-      if (!valid) {
-        setIsAuthenticated(false);
-        if (expired) {
-          router.replace("/admin/login?reason=expired");
-        } else {
-          router.replace("/admin/login");
-        }
-      } else {
-        setIsAuthenticated(true);
+
+      touchAdminActivity();
+      lastVerifiedRef.current = Date.now();
+      setAdminUser({
+        name: data.user.name,
+        email: data.user.email,
+        avatar: data.user.avatar,
+      });
+
+      // Keep AuthContext synced with latest verified admin role
+      if (user?.email !== data.user.email || user?.role !== data.user.role) {
+        setAuthSession({
+          id: data.user.id,
+          name: data.user.name || "Administrator",
+          phone: data.user.phone || "",
+          email: data.user.email,
+          avatar: data.user.avatar || "",
+          role: data.user.role,
+        });
       }
-    }
-  }, [pathname, isLoginPage, router, checkAuth]);
 
-  // Periodic check for inactivity timeout while tab is open
-  useEffect(() => {
-    if (isLoginPage) return;
-
-    // Check every 15 seconds whether 3 hours of inactivity has elapsed
-    const interval = setInterval(() => {
-      const session = getAdminSession();
-      if (!session) {
+      setIsAuthenticated(true);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearAdminActivity();
+        logout();
         setIsAuthenticated(false);
+        setAdminUser(null);
         router.replace("/admin/login");
         return;
       }
-      const now = Date.now();
-      if (now - session.lastActive > THREE_HOURS_MS) {
-        clearAdminSession();
+      if (err instanceof ApiError && err.status === 403) {
         setIsAuthenticated(false);
+        setAdminUser(null);
+        const locked = err.message.toLowerCase().includes("locked");
+        router.replace(`/admin/login?reason=${locked ? "locked" : "unauthorized"}`);
+        return;
+      }
+      setIsAuthenticated(false);
+      setVerifyError(
+        err instanceof Error
+          ? err.message
+          : "Unable to verify admin authorization. Please ensure backend services are running."
+      );
+    }
+  }, [router, logout, setAuthSession, user?.email, user?.role]);
+
+  useEffect(() => {
+    if (isLoginPage) {
+      setIsAuthenticated(false);
+      return;
+    }
+    verifySession();
+  }, [pathname, isLoginPage, verifySession]);
+
+  // Periodic inactivity timeout + activity tracking
+  useEffect(() => {
+    if (isLoginPage || !isAuthenticated) return;
+
+    const interval = setInterval(() => {
+      const token = localStorage.getItem("naveen_token");
+      if (!token) {
+        clearAdminActivity();
+        setIsAuthenticated(false);
+        setAdminUser(null);
+        router.replace("/admin/login");
+        return;
+      }
+      if (isInactiveExpired()) {
+        clearAdminActivity();
+        logout();
+        setIsAuthenticated(false);
+        setAdminUser(null);
         router.replace("/admin/login?reason=expired");
+        return;
+      }
+      // Re-verify against backend every 60s so changing/removing admin email revokes open tabs
+      if (Date.now() - lastVerifiedRef.current > 60000) {
+        verifySession();
       }
     }, 15000);
 
-    // Track user interaction to update lastActive
     let lastTracked = Date.now();
     const handleActivity = () => {
       const now = Date.now();
       if (now - lastTracked > 30000) {
         lastTracked = now;
-        const session = getAdminSession();
-        if (session) {
-          if (now - session.lastActive <= THREE_HOURS_MS) {
-            session.lastActive = now;
-            try {
-              localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
-            } catch {}
-          } else {
-            clearAdminSession();
-            setIsAuthenticated(false);
-            router.replace("/admin/login?reason=expired");
-          }
+        if (isInactiveExpired()) {
+          clearAdminActivity();
+          logout();
+          setIsAuthenticated(false);
+          setAdminUser(null);
+          router.replace("/admin/login?reason=expired");
+        } else {
+          touchAdminActivity();
         }
       }
     };
@@ -159,14 +194,34 @@ export default function AdminAuthGuard({
       window.removeEventListener("click", handleActivity);
       window.removeEventListener("scroll", handleActivity);
     };
-  }, [isLoginPage, router]);
+  }, [isLoginPage, isAuthenticated, router, logout, verifySession]);
 
-  // On the login page, render children directly without admin sidebar/header
   if (isLoginPage) {
     return <>{children}</>;
   }
 
-  // Loading indicator while checking authentication status
+  if (verifyError) {
+    return (
+      <div className="min-h-screen bg-brand-dark flex flex-col items-center justify-center p-6 text-center">
+        <p className="text-red-300 text-sm mb-4 max-w-md">{verifyError}</p>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => verifySession()}
+            className="bg-brand-gold text-brand-dark font-semibold text-xs uppercase tracking-widest px-5 py-2.5 rounded-lg hover:bg-brand-gold-light transition-colors cursor-pointer"
+          >
+            Retry
+          </button>
+          <button
+            onClick={() => router.replace("/admin/login")}
+            className="border border-brand-gold/40 text-brand-gold text-xs uppercase tracking-widest px-5 py-2.5 rounded-lg hover:bg-brand-gold/10 transition-colors cursor-pointer"
+          >
+            Back to Login
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (isAuthenticated === null || !isAuthenticated) {
     return (
       <div className="min-h-screen bg-brand-dark flex flex-col items-center justify-center p-4">
@@ -178,31 +233,39 @@ export default function AdminAuthGuard({
     );
   }
 
-  // Authenticated view with sidebar and header
+  const displayName = adminUser?.name || "Administrator";
+  const displayEmail = adminUser?.email || "";
+  const initial = (displayName[0] || displayEmail[0] || "A").toUpperCase();
+
   return (
     <div className="flex min-h-screen bg-gray-50 text-gray-900 font-sans">
-      {/* Sidebar */}
       <AdminSidebar />
-      
-      {/* Main Content */}
+
       <div className="flex-1 flex flex-col h-screen overflow-hidden">
-        {/* Top Header */}
         <header className="bg-white border-b border-gray-200 h-16 flex items-center justify-between px-6 shrink-0 shadow-sm z-10">
           <div className="font-semibold text-lg text-gray-800">Admin Dashboard</div>
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-brand-gold flex items-center justify-center text-brand-dark font-bold text-sm shadow-sm">
-                A
-              </div>
+              {adminUser?.avatar ? (
+                <img
+                  src={adminUser.avatar}
+                  alt={displayName}
+                  className="w-8 h-8 rounded-full object-cover border border-brand-gold/40 shadow-sm"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-brand-gold flex items-center justify-center text-brand-dark font-bold text-sm shadow-sm">
+                  {initial}
+                </div>
+              )}
               <div className="flex flex-col text-left">
-                <span className="text-xs font-semibold text-gray-900 leading-none">Administrator</span>
-                <span className="text-[11px] text-gray-500 font-mono mt-0.5">admin1234@gmail.com</span>
+                <span className="text-xs font-semibold text-gray-900 leading-none">{displayName}</span>
+                <span className="text-[11px] text-gray-500 font-mono mt-0.5">{displayEmail}</span>
               </div>
             </div>
           </div>
         </header>
 
-        {/* Main scrollable content area */}
         <main className="flex-1 overflow-y-auto p-6">
           {children}
         </main>

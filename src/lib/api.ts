@@ -17,6 +17,18 @@ function getAuthHeader(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 async function fetchJson<T>(url: string, options: RequestInit = {}): Promise<T> {
   const headers = {
     'Content-Type': 'application/json',
@@ -36,7 +48,7 @@ async function fetchJson<T>(url: string, options: RequestInit = {}): Promise<T> 
         .join(', ');
       errMsg += ` (${formatted})`;
     }
-    throw new Error(errMsg);
+    throw new ApiError(errMsg, res.status, data.error?.code);
   }
 
   return data.data !== undefined ? data.data : data;
@@ -69,7 +81,7 @@ export const userApi = {
   },
 
   googleAuth: async (payload: { accessToken: string; phone?: string; name?: string }) => {
-    const data = await fetchJson<{ user: any; token: string; isNewUser: boolean; needsPhone: boolean }>(
+    const data = await fetchJson<{ user: any; token: string; isNewUser: boolean; needsPhone: boolean; isAdmin?: boolean }>(
       `${API_CONFIG.USER_SERVICE}/api/v1/auth/google`,
       {
         method: 'POST',
@@ -196,6 +208,52 @@ export const paymentApi = {
 
 // 5. Admin BFF API
 export const adminApi = {
+  verifyAdmin: async () => {
+    return fetchJson<{
+      authorized: boolean;
+      user: {
+        id: string;
+        name: string;
+        email: string;
+        phone?: string;
+        avatar?: string;
+        role: string;
+        isAdmin: boolean;
+        allowedEmail: string;
+      };
+    }>(`${API_CONFIG.ADMIN_SERVICE}/api/v1/admin/auth/verify`);
+  },
+
+  getAdminEmail: async () => {
+    return fetchJson<{
+      allowedEmail: string | null;
+      updatedBy?: string;
+      updatedAt?: string;
+    }>(`${API_CONFIG.ADMIN_SERVICE}/api/v1/admin/settings/admin-email`);
+  },
+
+  updateAdminEmail: async (email: string) => {
+    return fetchJson<{
+      allowedEmail: string;
+      previousEmail: string | null;
+      updatedAt?: string;
+      selfChanged: boolean;
+    }>(`${API_CONFIG.ADMIN_SERVICE}/api/v1/admin/settings/admin-email`, {
+      method: 'PUT',
+      body: JSON.stringify({ email })
+    });
+  },
+
+  removeAdminEmail: async () => {
+    return fetchJson<{
+      allowedEmail: null;
+      previousEmail: string | null;
+      updatedAt?: string;
+    }>(`${API_CONFIG.ADMIN_SERVICE}/api/v1/admin/settings/admin-email`, {
+      method: 'DELETE'
+    });
+  },
+
   getDashboard: async () => {
     return fetchJson<any>(`${API_CONFIG.ADMIN_SERVICE}/api/v1/admin/dashboard`);
   },

@@ -1,4 +1,3 @@
-const jwt = require('jsonwebtoken');
 const env = require('../config/env');
 const { createLogger, AppError, ERROR_CODES } = require('@naveen/shared-utils');
 
@@ -6,14 +5,12 @@ const logger = createLogger('admin-service:business');
 
 class AdminService {
   async fetchInternal(url, options = {}, token) {
-    const activeToken = token || jwt.sign(
-      { id: 'admin_internal_service', role: 'admin', service: 'admin-service' },
-      env.JWT_SECRET,
-      { expiresIn: '1h' }
-    );
+    if (!token) {
+      throw new AppError('Authentication token missing', 401, ERROR_CODES.UNAUTHORIZED);
+    }
     const headers = {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${activeToken}`,
+      Authorization: `Bearer ${token}`,
       ...(options.headers || {})
     };
 
@@ -34,6 +31,36 @@ class AdminService {
       logger.warn({ url, err: err.message }, 'Failed to communicate with microservice');
       return null;
     }
+  }
+
+  // Single allowed admin email management (forwarded to user-service)
+  async getAdminEmail(token) {
+    const data = await this.fetchInternal(`${env.USER_SERVICE_URL}/api/v1/admin-config/email`, {}, token);
+    if (!data) {
+      throw new AppError('Unable to reach user-service to read admin email setting', 503, ERROR_CODES.INTERNAL_ERROR);
+    }
+    return data;
+  }
+
+  async updateAdminEmail(body, token) {
+    const data = await this.fetchInternal(`${env.USER_SERVICE_URL}/api/v1/admin-config/email`, {
+      method: 'PUT',
+      body: JSON.stringify(body)
+    }, token);
+    if (!data) {
+      throw new AppError('Unable to reach user-service to update admin email setting', 503, ERROR_CODES.INTERNAL_ERROR);
+    }
+    return data;
+  }
+
+  async removeAdminEmail(token) {
+    const data = await this.fetchInternal(`${env.USER_SERVICE_URL}/api/v1/admin-config/email`, {
+      method: 'DELETE'
+    }, token);
+    if (!data) {
+      throw new AppError('Unable to reach user-service to remove admin email setting', 503, ERROR_CODES.INTERNAL_ERROR);
+    }
+    return data;
   }
 
   async getDashboardMetrics(token) {

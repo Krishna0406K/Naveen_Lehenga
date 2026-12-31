@@ -1,6 +1,32 @@
 const adminService = require('../../business/admin.service');
 const { asyncHandler, sendSuccess } = require('@naveen/shared-utils');
 
+const verifyAdmin = asyncHandler(async (req, res) => {
+  return sendSuccess(
+    res,
+    {
+      authorized: true,
+      user: req.user
+    },
+    'Admin authorization verified'
+  );
+});
+
+const getAdminEmail = asyncHandler(async (req, res) => {
+  const result = await adminService.getAdminEmail(req.token);
+  return sendSuccess(res, result, 'Allowed admin email retrieved');
+});
+
+const updateAdminEmail = asyncHandler(async (req, res) => {
+  const result = await adminService.updateAdminEmail(req.body, req.token);
+  return sendSuccess(res, result, 'Allowed admin email updated');
+});
+
+const removeAdminEmail = asyncHandler(async (req, res) => {
+  const result = await adminService.removeAdminEmail(req.token);
+  return sendSuccess(res, result, 'Allowed admin email removed');
+});
+
 const getDashboard = asyncHandler(async (req, res) => {
   const result = await adminService.getDashboardMetrics(req.token);
   return sendSuccess(res, result, 'Dashboard metrics aggregated successfully');
@@ -71,6 +97,10 @@ const refundPayment = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+  verifyAdmin,
+  getAdminEmail,
+  updateAdminEmail,
+  removeAdminEmail,
   getDashboard,
   listProducts,
   createProduct,

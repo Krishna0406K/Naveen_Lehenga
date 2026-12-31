@@ -41,6 +41,10 @@ const adminRoleSchema = z.object({
   role: z.enum(['customer', 'admin', 'superadmin'])
 });
 
+const adminEmailSchema = z.object({
+  email: z.string().trim().email('Please provide a valid email address').max(254)
+});
+
 module.exports = {
   phoneRegex,
   addressSchema,
@@ -48,5 +52,6 @@ module.exports = {
   verifyOtpSchema,
   googleAuthSchema,
   updateProfileSchema,
-  adminRoleSchema
+  adminRoleSchema,
+  adminEmailSchema
 };

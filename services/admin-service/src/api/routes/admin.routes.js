@@ -9,6 +9,14 @@ const router = express.Router();
 router.use(authenticate);
 router.use(authorize('admin', 'superadmin'));
 
+// Admin session verification
+router.get('/auth/verify', adminController.verifyAdmin);
+
+// Single allowed admin email management (admin panel only)
+router.get('/settings/admin-email', adminController.getAdminEmail);
+router.put('/settings/admin-email', adminController.updateAdminEmail);
+router.delete('/settings/admin-email', adminController.removeAdminEmail);
+
 // Dashboard Overview
 router.get('/dashboard', adminController.getDashboard);
 

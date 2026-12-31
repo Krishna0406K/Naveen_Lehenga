@@ -1,7 +1,7 @@
 const express = require('express');
 const userController = require('../controllers/user.controller');
 const { authenticate } = require('../middleware/auth.middleware');
-const { authorize } = require('../middleware/role.middleware');
+const { requireAllowedAdminEmail } = require('../middleware/adminEmail.middleware');
 const { validate } = require('../middleware/validate.middleware');
 const { updateProfileSchema, addressSchema, adminRoleSchema } = require('@naveen/shared-validation');
 
@@ -16,8 +16,8 @@ router.post('/addresses', authenticate, validate(addressSchema), userController.
 router.put('/addresses/:addressId', authenticate, validate(addressSchema), userController.updateAddress);
 router.delete('/addresses/:addressId', authenticate, userController.removeAddress);
 
-// Admin-only routes
-router.get('/', authenticate, authorize('admin', 'superadmin'), userController.listUsers);
-router.patch('/role', authenticate, authorize('superadmin'), validate(adminRoleSchema), userController.updateUserRole);
+// Admin-only routes (strictly restricted to the single allowed admin email)
+router.get('/', authenticate, requireAllowedAdminEmail, userController.listUsers);
+router.patch('/role', authenticate, requireAllowedAdminEmail, validate(adminRoleSchema), userController.updateUserRole);
 
 module.exports = router;

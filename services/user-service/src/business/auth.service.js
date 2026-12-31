@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const env = require('../config/env');
 const supabase = require('../config/supabase');
 const userRepository = require('../data/repositories/user.repository');
+const adminConfigService = require('./adminConfig.service');
 const { createLogger, AppError, ERROR_CODES } = require('@naveen/shared-utils');
 
 const logger = createLogger('user-service:auth');
@@ -78,7 +79,11 @@ class AuthService {
       }
     }
 
-    // 3. Persist or retrieve profile in MongoDB (with dev-mode fallback if MongoDB is offline)
+    // 3. Determine whether this verified Google email is the single authorized admin email
+    const isAdmin = await adminConfigService.isAllowedAdminEmail(email);
+    const desiredRole = isAdmin ? 'superadmin' : 'customer';
+
+    // 4. Persist or retrieve profile in MongoDB (with dev-mode fallback if MongoDB is offline)
     let user = null;
     let isNewUser = false;
 
@@ -97,18 +102,23 @@ class AuthService {
           email,
           name: displayName,
           avatar,
-          role: 'customer'
+          role: desiredRole
         };
         if (normalizedPhone) newUserData.phone = normalizedPhone;
         user = await userRepository.create(newUserData);
         isNewUser = true;
-        logger.info({ userId: user.id, supabaseId: sbUser.id }, 'New user created via Supabase Google Auth');
+        logger.info({ userId: user.id, supabaseId: sbUser.id, role: desiredRole }, 'New user created via Supabase Google Auth');
       } else {
         const updates = {};
         if (!user.supabaseId) updates.supabaseId = sbUser.id;
         if (email && !user.email) updates.email = email;
         if (avatar && user.avatar !== avatar) updates.avatar = avatar;
         if (displayName && (!user.name || nameInput?.trim())) updates.name = displayName;
+        if (isAdmin && user.role !== 'superadmin') {
+          updates.role = 'superadmin';
+        } else if (!isAdmin && (user.role === 'admin' || user.role === 'superadmin')) {
+          updates.role = 'customer';
+        }
         if (normalizedPhone && user.phone !== normalizedPhone) {
           const phoneOwner = await userRepository.findByPhone(normalizedPhone);
           if (phoneOwner && String(phoneOwner.id) !== String(user.id)) {
@@ -133,7 +143,7 @@ class AuthService {
         name: displayName,
         phone: normalizedPhone,
         avatar,
-        role: 'customer',
+        role: desiredRole,
         isActive: true
       };
     } else {
@@ -147,7 +157,8 @@ class AuthService {
       user,
       token,
       isNewUser,
-      needsPhone
+      needsPhone,
+      isAdmin
     };
   }
 

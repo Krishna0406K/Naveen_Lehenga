@@ -13,11 +13,13 @@ import {
   ChevronDown
 } from "lucide-react";
 import { useState } from "react";
-import { clearAdminSession } from "./AdminAuthGuard";
+import { clearAdminActivity } from "./AdminAuthGuard";
+import { useAuth } from "@/context/AuthContext";
 
 export default function AdminSidebar() {
   const pathname = usePathname();
   const router = useRouter();
+  const { logout } = useAuth();
   const [isProductsOpen, setIsProductsOpen] = useState(true);
 
   const isActive = (path: string) => pathname === path;
@@ -107,10 +109,11 @@ export default function AdminSidebar() {
       <div className="p-4 border-t border-gray-200 shrink-0">
         <button
           onClick={() => {
-            clearAdminSession();
+            clearAdminActivity();
+            logout();
             router.replace("/admin/login");
           }}
-          className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-red-600 hover:bg-red-50 transition-colors text-left font-medium"
+          className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-red-600 hover:bg-red-50 transition-colors text-left font-medium cursor-pointer"
         >
           <LogOut className="w-5 h-5" />
           <span>Sign Out</span>

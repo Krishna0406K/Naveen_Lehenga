@@ -3,7 +3,22 @@ const mongoose = require('mongoose');
 const env = require('../../config/env');
 const supabase = require('../../config/supabase');
 const userRepository = require('../../data/repositories/user.repository');
+const adminConfigService = require('../../business/adminConfig.service');
 const { AppError, ERROR_CODES } = require('@naveen/shared-utils');
+
+async function reconcileAdminRole(user) {
+  const isAllowed = await adminConfigService.isAllowedAdminEmail(user.email);
+  if (isAllowed) {
+    user.role = 'superadmin';
+    user.isAdmin = true;
+  } else {
+    if (user.role === 'admin' || user.role === 'superadmin') {
+      user.role = 'customer';
+    }
+    user.isAdmin = false;
+  }
+  return user;
+}
 
 const authenticate = async (req, res, next) => {
   try {
@@ -17,25 +32,27 @@ const authenticate = async (req, res, next) => {
     // Try decoding local JWT first
     try {
       const decoded = jwt.verify(token, env.JWT_SECRET);
-      if (decoded.role === 'admin' || decoded.role === 'superadmin') {
-        req.user = { id: decoded.id, role: decoded.role, isActive: true, phone: decoded.phone || '918005719979' };
-        return next();
-      }
+
       if (mongoose.connection.readyState !== 1 && env.NODE_ENV === 'development') {
-        req.user = {
+        const devUser = {
           id: decoded.id,
-          role: decoded.role || 'customer',
+          role: 'customer',
           phone: decoded.phone || '',
-          email: decoded.email || '',
+          email: (decoded.email || '').toLowerCase().trim(),
+          name: decoded.name || '',
           isActive: true
         };
+        req.user = await reconcileAdminRole(devUser);
         return next();
       }
+
       const user = await userRepository.findById(decoded.id);
       if (!user || !user.isActive) {
         return next(new AppError('User account not found or disabled', 401, ERROR_CODES.UNAUTHORIZED));
       }
-      req.user = user;
+
+      const userObj = typeof user.toJSON === 'function' ? user.toJSON() : { ...user };
+      req.user = await reconcileAdminRole(userObj);
       return next();
     } catch (jwtErr) {
       // If local JWT fails and Supabase is configured, verify with Supabase
@@ -49,7 +66,8 @@ const authenticate = async (req, res, next) => {
         if (!user || !user.isActive) {
           return next(new AppError('User profile not found', 401, ERROR_CODES.UNAUTHORIZED));
         }
-        req.user = user;
+        const userObj = typeof user.toJSON === 'function' ? user.toJSON() : { ...user };
+        req.user = await reconcileAdminRole(userObj);
         return next();
       }
 

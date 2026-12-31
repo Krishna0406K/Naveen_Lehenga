@@ -15,6 +15,7 @@ type PendingAuth = {
   phone?: string;
   name?: string;
   next?: string;
+  intent?: "admin" | "customer";
 };
 
 function AuthCallbackContent() {
@@ -96,13 +97,41 @@ function AuthCallbackContent() {
           name: initialName || undefined,
         });
 
+        const isAdminIntent = pending.intent === "admin" || safeNext.startsWith("/admin");
+        const profile = result.user || {};
+        const isAuthorizedAdmin = Boolean(
+          result.isAdmin || profile.role === "superadmin" || profile.role === "admin"
+        );
+
+        if (isAdminIntent) {
+          setAuthSession(
+            {
+              id: String(profile.id || session.user.id),
+              name: profile.name || initialName || "Admin",
+              phone: profile.phone || pending.phone || "",
+              email: profile.email || session.user.email || "",
+              avatar: profile.avatar || session.user.user_metadata?.avatar_url || "",
+              role: profile.role || "customer",
+            },
+            result.token
+          );
+          sessionStorage.removeItem(PENDING_AUTH_KEY);
+
+          if (!isAuthorizedAdmin) {
+            router.replace("/admin/login?reason=unauthorized");
+            return;
+          }
+
+          router.replace(safeNext);
+          return;
+        }
+
         if (result.needsPhone) {
           setStatus("needs_phone");
           setMessage("Almost done! Add your 10-digit phone number for order & delivery updates.");
           return;
         }
 
-        const profile = result.user || {};
         setAuthSession(
           {
             id: String(profile.id || session.user.id),
