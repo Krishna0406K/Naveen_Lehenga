@@ -2,11 +2,18 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Lock, CheckCircle2, Copy, Check, MessageSquare, ArrowRight, ShieldCheck, CreditCard, Banknote, ShoppingBag } from "lucide-react";
+import { Lock, CheckCircle2, Copy, Check, MessageSquare, ArrowRight, CreditCard, Banknote, ShoppingBag } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
 import { useState, useEffect } from "react";
 import { orderApi } from "@/lib/api";
+import QRCode from "qrcode";
+
+const merchantUpiId = process.env.NEXT_PUBLIC_MERCHANT_UPI_ID?.trim() || "";
+const merchantQrUrl = process.env.NEXT_PUBLIC_MERCHANT_UPI_QR_URL?.trim() || "";
+const upiIdPattern = /^[a-z0-9][a-z0-9._-]{1,255}@[a-z0-9][a-z0-9.-]{1,63}$/i;
+const upiAvailable = Boolean(merchantQrUrl || upiIdPattern.test(merchantUpiId));
+const pendingUpiKey = "naveen_pending_upi_order";
 
 type CompletedOrder = {
   id: string;
@@ -15,7 +22,8 @@ type CompletedOrder = {
   email?: string;
   address: string;
   paymentMethod: "COD" | "ONLINE";
-  paymentStatus: "Pending (Due on Delivery)" | "Paid (Online)";
+  paymentStatus: "Pending (Due on Delivery)" | "Awaiting payment confirmation";
+  payerUpiId?: string;
   subtotal: number;
   shipping: number;
   total: number;
@@ -42,7 +50,9 @@ export default function CheckoutPage() {
   const [completedOrder, setCompletedOrder] = useState<CompletedOrder | null>(null);
   const [copied, setCopied] = useState(false);
   const [showOnlineModal, setShowOnlineModal] = useState(false);
-  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [pendingUpiOrder, setPendingUpiOrder] = useState<CompletedOrder | null>(null);
+  const [paymentQr, setPaymentQr] = useState("");
+  const [paymentError, setPaymentError] = useState("");
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
   const [onlineUpiId, setOnlineUpiId] = useState("");
@@ -56,6 +66,16 @@ export default function CheckoutPage() {
         if (parsed && parsed.id && parsed.items && parsed.items.length > 0) {
           setCompletedOrder(parsed);
           setOrderPlaced(true);
+          return;
+        }
+      }
+
+      const pending = sessionStorage.getItem(pendingUpiKey);
+      if (pending) {
+        const parsed = JSON.parse(pending) as CompletedOrder;
+        if (parsed.id && parsed.paymentMethod === "ONLINE" && parsed.payerUpiId) {
+          setPendingUpiOrder(parsed);
+          setShowOnlineModal(true);
           return;
         }
       }
@@ -91,6 +111,33 @@ export default function CheckoutPage() {
       console.error("Failed to restore active order:", e);
     }
   }, []);
+
+  useEffect(() => {
+    if (!pendingUpiOrder) return;
+    if (merchantQrUrl) {
+      setPaymentQr(merchantQrUrl);
+      return;
+    }
+    if (!upiIdPattern.test(merchantUpiId)) {
+      setPaymentError("The store’s payment QR is unavailable. Please contact Naveen Lehenga about your order.");
+      return;
+    }
+
+    const params = new URLSearchParams({
+      pa: merchantUpiId,
+      pn: "Naveen Lehenga, Suit and Sarees",
+      am: pendingUpiOrder.total.toFixed(2),
+      cu: "INR",
+      tr: pendingUpiOrder.id,
+      tn: `Order ${pendingUpiOrder.id}`,
+    });
+    let active = true;
+    QRCode.toDataURL(`upi://pay?${params}`, { width: 256, margin: 4 }).then(
+      (qr) => { if (active) setPaymentQr(qr); },
+      () => { if (active) setPaymentError("The payment QR could not load. Refresh this page to try again."); },
+    );
+    return () => { active = false; };
+  }, [pendingUpiOrder]);
 
   const handleResetForNewOrder = () => {
     try {
@@ -156,15 +203,20 @@ export default function CheckoutPage() {
 
   // Build the detailed, polite WhatsApp message
   const buildWhatsAppMessage = (order: CompletedOrder) => {
+    const online = order.paymentMethod === "ONLINE";
     let msg = `Namaste Naveen Lehenga, Suit & Sarees,\n\n`;
-    msg += `I have placed an order on your shop website!\n\n`;
+    msg += online
+      ? "I’ve made a UPI payment for my website order. Please check whether you received it.\n\n"
+      : "I have placed an order on your shop website!\n\n";
     msg += `📋 *ORDER DETAILS:*\n`;
     msg += `• *Order ID:* ${order.id}\n`;
     msg += `• *Customer Name:* ${order.customerName}\n`;
     msg += `• *Phone Number:* ${order.phone}\n`;
+    if (order.email) msg += `• *Email:* ${order.email}\n`;
     msg += `• *Delivery Address:* ${order.address}\n`;
-    msg += `• *Payment Option:* ${order.paymentMethod === 'COD' ? 'Cash on Delivery (COD)' : 'Online Payment (UPI/Cards - Paid)'}\n`;
-    msg += `• *Payment Status:* ${order.paymentStatus}\n\n`;
+    msg += `• *Payment Option:* ${online ? 'Online Payment (UPI)' : 'Cash on Delivery (COD)'}\n`;
+    if (online && order.payerUpiId) msg += `• *Payer UPI ID:* ${order.payerUpiId}\n`;
+    msg += `• *Payment Status:* ${online ? "Awaiting merchant confirmation" : order.paymentStatus}\n\n`;
 
     msg += `🛍️ *ORDERED PRODUCTS:*\n`;
     order.items.forEach((item, index) => {
@@ -176,14 +228,20 @@ export default function CheckoutPage() {
     msg += `\nSubtotal: ₹${order.subtotal.toLocaleString('en-IN')}\n`;
     msg += `Shipping: ${order.shipping === 0 ? 'Free' : '₹' + order.shipping}\n`;
     msg += `💵 *Grand Total: ₹${order.total.toLocaleString('en-IN')}*\n\n`;
-    msg += `I have ordered this from your shop. Please confirm my order and share the dispatch & tracking details. Thank you!`;
+    msg += online
+      ? "Please confirm receipt of the online payment and let me know when my order will be dispatched. Thank you!"
+      : "Please confirm my order and share the dispatch and tracking details. Thank you!";
 
     return msg;
   };
 
-  const finalizeOrder = async (paymentType: "COD" | "ONLINE") => {
+  const prepareOrder = async (paymentType: "COD" | "ONLINE", payerUpiId?: string) => {
     setIsSubmittingOrder(true);
+    setPaymentError("");
     let newOrderId = `ORD-${Date.now().toString().slice(-6)}-${1000 + Math.floor(Math.random() * 9000)}`;
+    let subtotal = cartTotal;
+    let shippingFee = shipping;
+    let payableTotal = total;
     const fullAddress = [
       formData.address,
       formData.apartment,
@@ -205,7 +263,6 @@ export default function CheckoutPage() {
 
     const cleanPhone = formData.phone.trim();
 
-    // 1. Asynchronously record in backend microservice & Supabase DB first
     try {
       const payloadItems = cartItems.map(item => ({
         productId: String(item.id),
@@ -228,7 +285,7 @@ export default function CheckoutPage() {
           pincode: (formData.pinCode || "147001").replace(/[^0-9]/g, "").padStart(6, "0").slice(0, 6)
         },
         paymentMethod: paymentType === "COD" ? "cod" : "online",
-        customerNotes: `Payment: ${paymentType}`
+        customerNotes: paymentType === "ONLINE" ? "UPI payment awaiting merchant confirmation" : "Payment: COD"
       });
 
       if (res?.order?.order_number) {
@@ -236,26 +293,47 @@ export default function CheckoutPage() {
       } else if (res?.order?.id) {
         newOrderId = res.order.id;
       }
-    } catch (err: any) {
-      console.warn("Backend order creation warning:", err?.message || err);
+      if (paymentType === "ONLINE") {
+        subtotal = Number(res?.order?.subtotal);
+        shippingFee = Number(res?.order?.shipping_fee);
+        payableTotal = Number(res?.order?.total_amount);
+        if (!(res?.order?.order_number || res?.order?.id) || !Number.isFinite(subtotal)
+          || !Number.isFinite(shippingFee) || !Number.isFinite(payableTotal) || payableTotal <= 0) {
+          throw new Error("The order service did not return a valid payable amount.");
+        }
+      }
+    } catch (error) {
+      console.warn("Backend order creation warning:", error);
+      if (paymentType === "ONLINE") {
+        setPaymentError("We couldn’t prepare your order. Please try again before making a payment.");
+        return null;
+      }
+    } finally {
+      setIsSubmittingOrder(false);
     }
 
-    const orderData: CompletedOrder = {
+    const order: CompletedOrder = {
       id: newOrderId,
       customerName: `${formData.firstName} ${formData.lastName}`.trim(),
       phone: formData.phone,
       email: formData.email,
       address: fullAddress,
       paymentMethod: paymentType,
-      paymentStatus: paymentType === "COD" ? "Pending (Due on Delivery)" : "Paid (Online)",
-      subtotal: cartTotal,
-      shipping,
-      total,
+      paymentStatus: paymentType === "COD" ? "Pending (Due on Delivery)" : "Awaiting payment confirmation",
+      payerUpiId,
+      subtotal,
+      shipping: shippingFee,
+      total: payableTotal,
       date: formattedDate,
       timestamp: orderTimestamp,
       status: "Pending",
       items: [...cartItems]
     };
+    return order;
+  };
+
+  const completeOrder = (orderData: CompletedOrder) => {
+    const { id: newOrderId, date: formattedDate, timestamp: orderTimestamp, items, total, paymentMethod } = orderData;
 
     // 2. Persist in user orders so profile page shows it
     try {
@@ -269,16 +347,16 @@ export default function CheckoutPage() {
       const adminOrderRecord = {
         id: newOrderId,
         customer: orderData.customerName,
-        product: cartItems[0]?.name + (cartItems.length > 1 ? ` +${cartItems.length - 1} more` : ""),
+        product: items[0]?.name + (items.length > 1 ? ` +${items.length - 1} more` : ""),
         amount: total,
         status: "Pending",
         date: formattedDate,
         timestamp: orderTimestamp,
-        phone: formData.phone,
-        email: formData.email,
-        address: fullAddress,
-        paymentMethod: paymentType,
-        items: cartItems.map(it => ({
+        phone: orderData.phone,
+        email: orderData.email,
+        address: orderData.address,
+        paymentMethod,
+        items: items.map(it => ({
           id: it.id,
           name: it.name,
           price: it.price,
@@ -294,19 +372,19 @@ export default function CheckoutPage() {
     // 4. Update Admin Customers directory
     try {
       const adminCustomers = JSON.parse(localStorage.getItem("admin_customers") || "[]");
-      const existingIndex = adminCustomers.findIndex((c: any) => c.phone === formData.phone);
+      const existingIndex = adminCustomers.findIndex((c: any) => c.phone === orderData.phone);
       if (existingIndex >= 0) {
         adminCustomers[existingIndex].orders += 1;
         adminCustomers[existingIndex].spent += total;
         adminCustomers[existingIndex].lastOrder = formattedDate;
-        adminCustomers[existingIndex].address = fullAddress;
+        adminCustomers[existingIndex].address = orderData.address;
       } else {
         adminCustomers.unshift({
           id: `C${100 + Math.floor(Math.random() * 900)}`,
           name: orderData.customerName,
-          email: formData.email || "customer@example.com",
-          phone: formData.phone,
-          address: fullAddress,
+          email: orderData.email || "customer@example.com",
+          phone: orderData.phone,
+          address: orderData.address,
           orders: 1,
           spent: total,
           lastOrder: formattedDate
@@ -316,12 +394,12 @@ export default function CheckoutPage() {
     } catch (e) {}
 
     // 5. Update UI to Order Confirmation screen & clear cart
-    setIsSubmittingOrder(false);
     setCompletedOrder(orderData);
     setOrderPlaced(true);
     try {
       sessionStorage.removeItem("naveen_dismissed_order");
       sessionStorage.setItem("naveen_active_order", JSON.stringify(orderData));
+      sessionStorage.removeItem(pendingUpiKey);
       localStorage.setItem("naveen_active_order", JSON.stringify(orderData));
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("storage"));
@@ -330,27 +408,48 @@ export default function CheckoutPage() {
         }));
       }
     } catch (e) {}
-    if (clearCart) clearCart();
+    clearCart();
   };
 
   const handlePlaceOrderClick = async () => {
     if (!validateForm() || isSubmittingOrder) return;
 
     if (formData.payment === "ONLINE") {
+      if (!upiAvailable) return;
+      setPaymentError("");
       setShowOnlineModal(true);
     } else {
-      // Direct Cash on Delivery placement
-      await finalizeOrder("COD");
+      const order = await prepareOrder("COD");
+      if (order) completeOrder(order);
     }
   };
 
-  const handleOnlinePaymentSuccess = () => {
-    setIsProcessingPayment(true);
-    setTimeout(async () => {
-      setIsProcessingPayment(false);
-      setShowOnlineModal(false);
-      await finalizeOrder("ONLINE");
-    }, 1200);
+  const handleShowPaymentQr = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!upiAvailable || isSubmittingOrder || pendingUpiOrder) return;
+    const payerUpiId = onlineUpiId.trim();
+    if (!upiIdPattern.test(payerUpiId)) {
+      setPaymentError("Enter a valid UPI ID, such as yourname@bank.");
+      return;
+    }
+
+    const order = await prepareOrder("ONLINE", payerUpiId);
+    if (!order) return;
+    setPendingUpiOrder(order);
+    try {
+      sessionStorage.setItem(pendingUpiKey, JSON.stringify(order));
+    } catch (error) {
+      console.warn("Could not save the pending UPI order in this tab:", error);
+    }
+  };
+
+  const handleDonePayment = () => {
+    if (!pendingUpiOrder || !paymentQr) return;
+    completeOrder(pendingUpiOrder);
+    setShowOnlineModal(false);
+    setPendingUpiOrder(null);
+    setPaymentQr("");
+    setOnlineUpiId("");
   };
 
   const copyMessageToClipboard = (text: string) => {
@@ -387,70 +486,93 @@ export default function CheckoutPage() {
       {/* Online Payment Modal */}
       {showOnlineModal && (
         <div className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-brand-dark border border-brand-gold/40 rounded-2xl max-w-md w-full p-6 shadow-2xl relative animate-in fade-in zoom-in-95 duration-200">
+          <div role="dialog" aria-modal="true" aria-labelledby="upi-payment-title" className="bg-brand-dark border border-brand-gold/40 rounded-2xl max-w-md w-full max-h-full overflow-y-auto p-6 shadow-2xl">
             <div className="flex items-center justify-between pb-4 border-b border-brand-gold/20 mb-4">
               <div className="flex items-center gap-2">
                 <CreditCard className="w-5 h-5 text-brand-gold" />
-                <h3 className="font-serif text-lg text-white font-medium">Online Payment Gateway</h3>
+                <h3 id="upi-payment-title" className="font-serif text-lg text-white font-medium">Pay with UPI</h3>
               </div>
-              <button 
-                onClick={() => setShowOnlineModal(false)}
-                className="text-gray-400 hover:text-white text-sm"
-              >
-                ✕
-              </button>
             </div>
 
             <div className="bg-brand-light p-4 rounded-xl border border-brand-gold/10 mb-5">
               <div className="flex justify-between items-center text-sm mb-1 text-gray-300">
                 <span>Payable Amount:</span>
-                <span className="font-bold text-brand-gold text-lg">₹{total.toLocaleString('en-IN')}</span>
+                <span className="font-bold text-brand-gold text-lg">₹{(pendingUpiOrder?.total ?? total).toLocaleString('en-IN')}</span>
               </div>
               <p className="text-[11px] text-gray-400">Merchant: Naveen Lehenga, Suit and Sarees</p>
             </div>
 
-            <div className="space-y-4 mb-6">
-              <div>
-                <label className="block text-xs uppercase tracking-wider text-gray-400 mb-1">
-                  Enter UPI ID (Google Pay / PhonePe / Paytm / BHIM)
-                </label>
-                <input 
-                  type="text"
-                  placeholder="e.g. yourname@okhdfcbank"
-                  value={onlineUpiId}
-                  onChange={(e) => setOnlineUpiId(e.target.value)}
-                  className="w-full bg-brand-dark border border-brand-gold/30 rounded-lg px-4 py-3 text-sm text-white focus:outline-none focus:border-brand-gold"
-                />
-              </div>
+            {paymentError && <p role="alert" className="mb-4 text-sm text-red-300">{paymentError}</p>}
 
-              <div className="p-3 bg-brand-gold/5 border border-brand-gold/20 rounded-lg text-xs text-gray-300 flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-brand-gold shrink-0" />
-                <span>Simulated Secure Test Mode active. Clicking below will verify and place your order.</span>
-              </div>
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowOnlineModal(false)}
-                className="w-1/3 py-3 border border-gray-600 rounded-lg text-xs font-semibold uppercase tracking-wider text-gray-300 hover:bg-gray-800"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleOnlinePaymentSuccess}
-                disabled={isProcessingPayment}
-                className="w-2/3 py-3 bg-brand-gold hover:bg-brand-gold-light text-brand-dark rounded-lg text-xs font-bold uppercase tracking-widest shadow-lg flex items-center justify-center gap-2 transition-all"
-              >
-                {isProcessingPayment ? (
+            {pendingUpiOrder ? (
+              <div className="space-y-4 text-center">
+                {paymentQr ? (
                   <>
-                    <div className="w-4 h-4 border-2 border-brand-dark border-t-transparent rounded-full animate-spin"></div>
-                    Verifying...
+                    <Image
+                      src={paymentQr}
+                      alt="Naveen Lehenga UPI payment QR"
+                      width={256}
+                      height={256}
+                      unoptimized
+                      onError={() => {
+                        setPaymentQr("");
+                        setPaymentError("The payment QR could not load. Refresh this page to try again.");
+                      }}
+                      className="mx-auto h-auto w-56 rounded-lg bg-white"
+                    />
+                    <p className="text-sm text-gray-300">
+                      Scan with your UPI app and check the recipient and amount before paying. After you pay, tap Done Payment to send your order details for confirmation.
+                    </p>
                   </>
-                ) : (
-                  `Pay ₹${total.toLocaleString('en-IN')} & Confirm`
-                )}
-              </button>
-            </div>
+                ) : !paymentError && <p role="status" className="text-sm">Loading payment QR…</p>}
+                <button
+                  type="button"
+                  onClick={handleDonePayment}
+                  disabled={!paymentQr}
+                  className="w-full py-3 bg-brand-gold hover:bg-brand-gold-light text-brand-dark rounded-lg text-xs font-bold uppercase tracking-wider disabled:opacity-50"
+                >
+                  Done Payment
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleShowPaymentQr} className="space-y-4">
+                <div>
+                  <label htmlFor="payer-upi-id" className="block text-xs uppercase tracking-wider text-gray-400 mb-1">
+                    Your UPI ID
+                  </label>
+                  <input
+                    id="payer-upi-id"
+                    type="text"
+                    placeholder="e.g. yourname@okhdfcbank"
+                    value={onlineUpiId}
+                    required
+                    disabled={isSubmittingOrder}
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(e) => setOnlineUpiId(e.target.value)}
+                    className="w-full bg-brand-dark border border-brand-gold/30 rounded-lg px-4 py-3 text-sm text-white focus:outline-none focus:border-brand-gold"
+                  />
+                </div>
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowOnlineModal(false)}
+                    disabled={isSubmittingOrder}
+                    className="w-1/3 py-3 border border-gray-600 rounded-lg text-xs font-semibold uppercase tracking-wider text-gray-300 hover:bg-gray-800 disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmittingOrder}
+                    className="w-2/3 py-3 bg-brand-gold hover:bg-brand-gold-light text-brand-dark rounded-lg text-xs font-bold uppercase tracking-wider disabled:opacity-50"
+                  >
+                    {isSubmittingOrder ? "Preparing order…" : "Show Payment QR"}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}
@@ -467,7 +589,7 @@ export default function CheckoutPage() {
                 <CheckCircle2 className="w-12 h-12 text-brand-dark stroke-[2.5]" />
               </div>
               <h2 className="text-2xl md:text-3xl font-serif tracking-widest text-brand-gold uppercase">
-                {completedOrder.paymentMethod === 'ONLINE' ? 'Payment Successful & Order Placed!' : 'Order Placed Successfully!'}
+                {completedOrder.paymentMethod === 'ONLINE' ? 'Payment Confirmation Pending' : 'Order Placed Successfully!'}
               </h2>
               <p className="text-gray-300 text-sm mt-1">
                 Thank you, <span className="text-white font-medium">{completedOrder.customerName}</span>. Your order has been recorded in our system.
@@ -485,17 +607,19 @@ export default function CheckoutPage() {
                 </div>
                 <div>
                   <h3 className="text-lg font-serif font-bold text-white tracking-wide">
-                    Send Order to Naveen Lehenga on WhatsApp
+                    {completedOrder.paymentMethod === "ONLINE" ? "Request Payment Confirmation" : "Send Order to Naveen Lehenga on WhatsApp"}
                   </h3>
                   <p className="text-xs text-emerald-200/90 mt-1 leading-relaxed">
-                    Your order has been recorded in our store system. Click the button below to message our store directly on WhatsApp with your selected products, Order ID, and address for fast confirmation & dispatch details!
+                    {completedOrder.paymentMethod === "ONLINE"
+                      ? "Open WhatsApp with your order and UPI details filled in. Send the message to ask Naveen Lehenga to verify receipt of your payment."
+                      : "Message Naveen Lehenga on WhatsApp with your products, order ID, and delivery address to confirm your order."}
                   </p>
                 </div>
               </div>
 
               <div className="space-y-3 pt-2">
                 <a
-                  href={`https://api.whatsapp.com/send?phone=918005719979&text=${encodeURIComponent(buildWhatsAppMessage(completedOrder))}`}
+                  href={`https://wa.me/918005719979?text=${encodeURIComponent(buildWhatsAppMessage(completedOrder))}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full bg-[#25D366] hover:bg-[#20ba5a] text-white py-4 px-6 rounded-xl font-bold text-sm tracking-wide uppercase shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-3 transition-transform active:scale-95"
@@ -503,7 +627,7 @@ export default function CheckoutPage() {
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91C2.13 13.66 2.59 15.36 3.45 16.86L2.05 22L7.3 20.62C8.75 21.41 10.38 21.83 12.04 21.83C17.5 21.83 21.95 17.38 21.95 11.92C21.95 9.27 20.92 6.78 19.05 4.91C17.18 3.03 14.69 2 12.04 2M12.05 3.67C14.25 3.67 16.31 4.53 17.87 6.09C19.42 7.65 20.28 9.72 20.28 11.92C20.28 16.46 16.58 20.15 12.04 20.15C10.56 20.15 9.11 19.76 7.85 19L7.55 18.83L4.43 19.65L5.26 16.61L5.06 16.29C4.24 15 3.8 13.47 3.8 11.91C3.81 7.37 7.5 3.67 12.05 3.67M9.53 7.33C9.33 7.33 9.04 7.4 8.79 7.68C8.54 7.95 7.83 8.62 7.83 9.97C7.83 11.32 8.81 12.63 8.95 12.82C9.09 13 11 15.95 13.91 17.21C14.6 17.5 15.13 17.69 15.55 17.82C16.24 18.04 16.87 18.01 17.37 17.94C17.92 17.85 19.07 17.24 19.31 16.56C19.56 15.89 19.56 15.31 19.48 15.19C19.41 15.07 19.21 15 18.91 14.85C18.62 14.71 17.17 14 16.9 13.9C16.63 13.8 16.43 13.76 16.24 14.05C16.04 14.34 15.48 15.02 15.31 15.22C15.14 15.41 14.96 15.44 14.67 15.29C14.38 15.14 13.43 14.83 12.31 13.83C11.44 13.05 10.85 12.09 10.71 11.85C10.56 11.6 10.69 11.47 10.84 11.32C10.97 11.19 11.13 10.98 11.28 10.81C11.42 10.64 11.47 10.52 11.57 10.32C11.67 10.13 11.62 9.96 11.54 9.81C11.47 9.67 10.88 8.21 10.63 7.62C10.39 7.05 10.15 7.13 9.97 7.12C9.8 7.12 9.6 7.11 9.4 7.11L9.53 7.33Z" />
                   </svg>
-                  Send Order on WhatsApp to Naveen Lehenga
+                  {completedOrder.paymentMethod === "ONLINE" ? "Send Payment Confirmation Request on WhatsApp" : "Send Order on WhatsApp to Naveen Lehenga"}
                 </a>
 
                 <button
@@ -562,9 +686,11 @@ export default function CheckoutPage() {
                 <div>
                   <span className="text-gray-500 block">Payment Method:</span>
                   <span className="text-brand-gold font-medium">
-                    {completedOrder.paymentMethod === 'COD' ? 'Cash on Delivery' : 'Online Payment (Prepaid)'}
+                    {completedOrder.paymentMethod === 'COD' ? 'Cash on Delivery' : 'Online Payment (UPI)'}
                   </span>
-                  <span className="text-[11px] text-gray-400 block">{completedOrder.paymentStatus}</span>
+                  <span className="text-[11px] text-gray-400 block">
+                    {completedOrder.paymentMethod === "ONLINE" ? "Awaiting payment confirmation" : completedOrder.paymentStatus}
+                  </span>
                 </div>
                 <div className="md:col-span-2">
                   <span className="text-gray-500 block">Shipping Address:</span>
@@ -798,22 +924,25 @@ export default function CheckoutPage() {
                         type="radio" 
                         name="payment" 
                         value="ONLINE" 
+                        disabled={!upiAvailable}
                         checked={formData.payment === "ONLINE"} 
                         onChange={handleChange} 
                         className="w-4 h-4 accent-brand-gold" 
                       />
                       <div className="flex items-center gap-2">
                         <CreditCard className="w-5 h-5 text-brand-gold" />
-                        <span className="text-sm font-semibold text-white">Online Payment (UPI, Cards, NetBanking)</span>
+                        <span className="text-sm font-semibold text-white">Online Payment (UPI)</span>
                       </div>
                     </div>
                     <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                      Fast & Instant
+                      {upiAvailable ? "Scan & pay" : "Unavailable"}
                     </span>
                   </div>
-                  {formData.payment === "ONLINE" && (
+                  {(!upiAvailable || formData.payment === "ONLINE") && (
                     <p className="mt-2 text-xs text-gray-300 pl-7 font-light">
-                      Pay instantly via PhonePe, Google Pay, Paytm, UPI, Cards, or NetBanking. Order is marked Paid immediately.
+                      {upiAvailable
+                        ? "Scan the store’s QR with your UPI app, then request payment confirmation on WhatsApp."
+                        : "UPI payments are currently unavailable. Cash on Delivery is available."}
                     </p>
                   )}
                 </label>
@@ -835,7 +964,7 @@ export default function CheckoutPage() {
                 ) : formData.payment === "COD" ? (
                   `Place Order (COD) • ₹${total.toLocaleString('en-IN')}`
                 ) : (
-                  `Pay Online & Confirm • ₹${total.toLocaleString('en-IN')}`
+                  `Continue to UPI Payment • ₹${total.toLocaleString('en-IN')}`
                 )}
                 <ArrowRight className="w-4 h-4" />
               </button>

@@ -1,4 +1,6 @@
 const { query, isConnected, memoryStore } = require('../db');
+const env = require('../../config/env');
+const { AppError, ERROR_CODES } = require('@naveen/shared-utils');
 
 class OrderRepository {
   async createOrderWithItems(orderData, itemsData) {
@@ -65,6 +67,10 @@ class OrderRepository {
         ...createdOrder,
         items: insertedItems
       };
+    }
+
+    if (env.NODE_ENV === 'production' && orderData.payment_method === 'online') {
+      throw new AppError('Online orders require a database connection', 503, ERROR_CODES.INTERNAL_ERROR);
     }
 
     // Resilient In-Memory Fallback

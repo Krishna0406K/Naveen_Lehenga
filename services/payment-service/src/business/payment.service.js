@@ -9,6 +9,10 @@ class PaymentService {
   async createPaymentSession(userId, sessionData) {
     const { orderId, amount, currency = 'INR', method = 'cod' } = sessionData;
 
+    if (env.NODE_ENV === 'production' && method === 'online') {
+      throw new AppError('Online payments are confirmed by the store after UPI payment', 409, ERROR_CODES.BAD_REQUEST);
+    }
+
     // Check if an existing payment already exists for this order
     const existing = await paymentRepository.findByOrderId(orderId);
     if (existing && existing.status === 'captured') {
@@ -59,6 +63,10 @@ class PaymentService {
   }
 
   async verifyPayment(verificationData) {
+    if (env.NODE_ENV === 'production') {
+      throw new AppError('Online payments are confirmed by the store after UPI payment', 409, ERROR_CODES.BAD_REQUEST);
+    }
+
     const { orderId, gatewayOrderId, gatewayPaymentId } = verificationData;
 
     // Check existing payment record

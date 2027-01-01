@@ -6,7 +6,7 @@
 const API_CONFIG = {
   USER_SERVICE: process.env.NEXT_PUBLIC_USER_SERVICE_URL || 'http://localhost:5001',
   PRODUCT_SERVICE: process.env.NEXT_PUBLIC_PRODUCT_SERVICE_URL || 'http://localhost:5002',
-  ORDER_SERVICE: process.env.NEXT_PUBLIC_ORDER_SERVICE_URL || 'http://localhost:5003',
+  ORDER_SERVICE: (process.env.NEXT_PUBLIC_ORDER_SERVICE_URL || 'http://localhost:5003').replace(/\/+$/, ''),
   PAYMENT_SERVICE: process.env.NEXT_PUBLIC_PAYMENT_SERVICE_URL || 'http://localhost:5004',
   ADMIN_SERVICE: process.env.NEXT_PUBLIC_ADMIN_SERVICE_URL || 'http://localhost:5005'
 };

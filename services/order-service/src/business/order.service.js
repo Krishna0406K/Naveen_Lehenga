@@ -41,8 +41,9 @@ class OrderService {
       };
     });
 
-    // Standard business rule: Free shipping on orders >= ₹999, else ₹99
-    const shippingFee = subtotal >= 999 ? 0 : 99;
+    // Match the checkout quote for UPI orders before the customer scans the QR.
+    const freeShipping = paymentMethod === 'online' ? subtotal > 9999 : subtotal >= 999;
+    const shippingFee = freeShipping ? 0 : 99;
     const discountAmount = 0;
     const totalAmount = subtotal + shippingFee - discountAmount;
 
