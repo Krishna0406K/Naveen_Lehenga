@@ -5,7 +5,7 @@ import { Search } from "lucide-react";
 import { useAdmin } from "@/context/AdminContext";
 
 export default function AdminCustomers() {
-  const { customers, orders, loadStatus } = useAdmin();
+  const { customers, orders, loadStatus, refreshCustomers } = useAdmin();
   const orderTotalsAvailable = loadStatus.orders === "ready" || orders.length > 0;
 
   return (
@@ -43,7 +43,14 @@ export default function AdminCustomers() {
                 <tr>
                   <td colSpan={6} role="status" className="p-8 text-center text-gray-500">
                     {loadStatus.customers === "loading" && "Loading customers…"}
-                    {loadStatus.customers === "error" && "Unable to load customers."}
+                    {loadStatus.customers === "error" && (
+                      <>
+                        Unable to load customers.{" "}
+                        <button type="button" className="underline" onClick={() => void refreshCustomers()}>
+                          Retry
+                        </button>
+                      </>
+                    )}
                     {loadStatus.customers === "ready" && "No customers found."}
                   </td>
                 </tr>

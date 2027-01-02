@@ -220,8 +220,49 @@ export const paymentApi = {
   }
 };
 
+export type AdminCustomerRecord = {
+  id?: string;
+  _id?: string;
+  name?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  addresses?: { addressLine1?: string; city?: string; state?: string }[];
+};
+
+type AdminCustomerSession = {
+  authorized: boolean;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    phone?: string;
+    avatar?: string;
+    role: string;
+  };
+  users: AdminCustomerRecord[];
+};
+
+let pendingAdminCustomers: { token: string; request: Promise<AdminCustomerSession> } | undefined;
+
 // 5. Admin BFF API
 export const adminApi = {
+  getCustomerSession: () => {
+    const auth = getAuthHeader();
+    const token = auth.Authorization;
+    if (!token) return Promise.reject(new ApiError("Authentication required.", 401));
+    if (pendingAdminCustomers?.token === token) return pendingAdminCustomers.request;
+
+    const request = fetchJson<AdminCustomerSession>("/api/admin/customers", {
+      headers: auth,
+      cache: "no-store",
+    }).finally(() => {
+      if (pendingAdminCustomers?.request === request) pendingAdminCustomers = undefined;
+    });
+    pendingAdminCustomers = { token, request };
+    return request;
+  },
+
   verifyAdmin: async () => {
     return fetchJson<{
       authorized: boolean;

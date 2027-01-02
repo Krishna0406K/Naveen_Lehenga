@@ -86,6 +86,13 @@ class UserRepository {
       }
     };
   }
+
+  async findRecentCustomerRecords(limit) {
+    return User.find()
+      .select('name email phone addresses')
+      .sort({ createdAt: -1 })
+      .limit(limit);
+  }
 }
 
 module.exports = new UserRepository();

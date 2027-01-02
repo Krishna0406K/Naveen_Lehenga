@@ -46,6 +46,7 @@ export default function AdminAuthGuard({
   const router = useRouter();
   const { user, setAuthSession, logout } = useAuth();
   const isLoginPage = pathname === "/admin/login";
+  const isCustomersPage = pathname === "/admin/customers";
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [adminUser, setAdminUser] = useState<{
@@ -76,7 +77,11 @@ export default function AdminAuthGuard({
 
     try {
       setVerifyError("");
-      const data = await adminApi.verifyAdmin();
+      // On a direct Customers visit, share the directory request with the data provider.
+      const data = isCustomersPage && lastVerifiedRef.current === 0
+        ? await adminApi.getCustomerSession()
+        : await adminApi.verifyAdmin();
+      if (localStorage.getItem("naveen_token") !== token) return;
       if (!data?.authorized || !data?.user?.email) {
         setIsAuthenticated(false);
         setAdminUser(null);
@@ -128,7 +133,7 @@ export default function AdminAuthGuard({
           : "Unable to verify admin authorization. Please ensure backend services are running."
       );
     }
-  }, [router, logout, setAuthSession, user?.email, user?.role]);
+  }, [router, logout, setAuthSession, user?.email, user?.role, isCustomersPage]);
 
   useEffect(() => {
     if (isLoginPage) {

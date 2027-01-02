@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, ReactNode, useEffect, useCallback, useMemo, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { adminApi } from "@/lib/api";
+import { adminApi, type AdminCustomerRecord } from "@/lib/api";
 
 export type Product = {
   id: string;
@@ -72,6 +72,7 @@ type AdminContextType = {
   updateOrderStatus: (id: string, newStatus: string) => Promise<void>;
   customers: Customer[];
   addCustomer: (customer: Customer) => Promise<void>;
+  refreshCustomers: () => Promise<void>;
   loadStatus: Record<Resource, LoadStatus>;
 };
 
@@ -183,7 +184,7 @@ function mergeOrderItemImages(localItems: OrderItem[] | undefined, savedItems: O
   });
 }
 
-function mapBackendCustomer(u: BackendCustomer, ordersList: Order[]): Customer {
+function mapBackendCustomer(u: AdminCustomerRecord, ordersList: Order[]): Customer {
   const cleanPhone = (u.phone || "").replace(/^\+/, "");
   const userOrders = ordersList.filter(o => 
     (o.phone && o.phone.replace(/^\+/, "").includes(cleanPhone)) ||
@@ -279,16 +280,6 @@ function mergeStoredOrders(backendOrders: Order[]) {
   return loadedOrders;
 }
 
-type BackendCustomer = {
-  id?: string;
-  _id?: string;
-  name?: string;
-  email?: string;
-  phone?: string;
-  address?: string;
-  addresses?: { addressLine1?: string; city?: string; state?: string }[];
-};
-
 export function AdminProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   if (pathname === "/admin/login") return <>{children}</>;
@@ -298,7 +289,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 function AdminDataProvider({ children, pathname }: { children: ReactNode; pathname: string }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
-  const [users, setUsers] = useState<BackendCustomer[]>([]);
+  const [users, setUsers] = useState<AdminCustomerRecord[]>([]);
   const [addedCustomers, setAddedCustomers] = useState<Customer[]>([]);
   const [loadStatus, setLoadStatus] = useState<Record<Resource, LoadStatus>>({
     products: "loading",
@@ -347,12 +338,12 @@ function AdminDataProvider({ children, pathname }: { children: ReactNode; pathna
     if (isCurrent()) setOrders(mergeStoredOrders(data.orders.map(mapBackendOrder)));
   }, force), [loadResource]);
 
-  const loadCustomers = useCallback(() => loadResource("customers", async isCurrent => {
-    const data = await adminApi.getUsers({ limit: 50 });
+  const loadCustomers = useCallback((force = false) => loadResource("customers", async isCurrent => {
+    const data = await adminApi.getCustomerSession();
     if (!isCurrent()) return;
     setUsers(data.users);
     setAddedCustomers([]);
-  }), [loadResource]);
+  }, force), [loadResource]);
 
   const customers = useMemo(() => [
     ...addedCustomers,
@@ -558,6 +549,7 @@ function AdminDataProvider({ children, pathname }: { children: ReactNode; pathna
         updateOrderStatus,
         customers,
         addCustomer,
+        refreshCustomers: loadCustomers,
         loadStatus
       }}
     >

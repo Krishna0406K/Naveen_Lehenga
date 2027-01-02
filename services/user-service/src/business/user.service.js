@@ -66,6 +66,10 @@ class UserService {
     return userRepository.findAll(query);
   }
 
+  async listAdminCustomers() {
+    return userRepository.findRecentCustomerRecords(50);
+  }
+
   async updateUserRole(userId, newRole) {
     const user = await userRepository.findById(userId);
     if (!user) {

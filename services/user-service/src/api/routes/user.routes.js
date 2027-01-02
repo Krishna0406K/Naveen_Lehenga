@@ -18,6 +18,7 @@ router.delete('/addresses/:addressId', authenticate, userController.removeAddres
 
 // Admin-only routes (strictly restricted to the single allowed admin email)
 router.get('/', authenticate, requireAllowedAdminEmail, userController.listUsers);
+router.get('/admin/customers', authenticate, requireAllowedAdminEmail, userController.getAdminCustomers);
 router.patch('/role', authenticate, requireAllowedAdminEmail, validate(adminRoleSchema), userController.updateUserRole);
 
 module.exports = router;

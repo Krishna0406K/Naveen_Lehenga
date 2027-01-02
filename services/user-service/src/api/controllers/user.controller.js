@@ -35,6 +35,16 @@ const listUsers = asyncHandler(async (req, res) => {
   return sendSuccess(res, result, 'Users list retrieved successfully');
 });
 
+const getAdminCustomers = asyncHandler(async (req, res) => {
+  const users = await userService.listAdminCustomers();
+  const { id, name, email, phone, avatar, role, isAdmin } = req.user;
+  return sendSuccess(res, {
+    authorized: true,
+    user: { id, name, email, phone, avatar, role, isAdmin },
+    users
+  }, 'Admin customers retrieved successfully');
+});
+
 const updateUserRole = asyncHandler(async (req, res) => {
   const { userId, role } = req.body;
   const updatedUser = await userService.updateUserRole(userId, role);
@@ -48,5 +58,6 @@ module.exports = {
   updateAddress,
   removeAddress,
   listUsers,
+  getAdminCustomers,
   updateUserRole
 };
