@@ -1,16 +1,14 @@
 "use client";
 
-import { useEffect } from "react";
 import { useAdmin } from "@/context/AdminContext";
-import { ShoppingBag, Package, Users, IndianRupee, AlertCircle } from "lucide-react";
+import { ShoppingBag, Package, Users, IndianRupee } from "lucide-react";
 import Link from "next/link";
 
 export default function AdminDashboard() {
-  const { products, orders, customers, refreshFromStorage } = useAdmin();
-
-  useEffect(() => {
-    refreshFromStorage?.();
-  }, [refreshFromStorage]);
+  const { products, orders, customers, loadStatus } = useAdmin();
+  const showProducts = products.length > 0 || loadStatus.products === "ready";
+  const showOrders = orders.length > 0 || loadStatus.orders === "ready";
+  const showCustomers = customers.length > 0 || loadStatus.customers === "ready";
 
   const totalProducts = products.length;
   const totalOrders = orders.length;
@@ -29,7 +27,7 @@ export default function AdminDashboard() {
           </div>
           <div>
             <p className="text-sm text-gray-500 font-medium">Total Products</p>
-            <h3 className="text-2xl font-bold text-gray-900">{totalProducts}</h3>
+            <h3 className="text-2xl font-bold text-gray-900">{showProducts ? totalProducts : "—"}</h3>
             <p className="text-xs text-brand-gold mt-1">Live in Catalog</p>
           </div>
         </div>
@@ -40,8 +38,8 @@ export default function AdminDashboard() {
           </div>
           <div>
             <p className="text-sm text-gray-500 font-medium">Total Orders</p>
-            <h3 className="text-2xl font-bold text-gray-900">{totalOrders}</h3>
-            <p className="text-xs text-orange-600 mt-1">{pendingOrders} Pending</p>
+            <h3 className="text-2xl font-bold text-gray-900">{showOrders ? totalOrders : "—"}</h3>
+            <p className="text-xs text-orange-600 mt-1">{showOrders ? `${pendingOrders} Pending` : ""}</p>
           </div>
         </div>
 
@@ -51,7 +49,7 @@ export default function AdminDashboard() {
           </div>
           <div>
             <p className="text-sm text-gray-500 font-medium">Total Sales</p>
-            <h3 className="text-2xl font-bold text-gray-900">₹{totalSales.toLocaleString('en-IN')}</h3>
+            <h3 className="text-2xl font-bold text-gray-900">{showOrders ? `₹${totalSales.toLocaleString('en-IN')}` : '—'}</h3>
             <p className="text-xs text-gray-500 mt-1">Lifetime Revenue</p>
           </div>
         </div>
@@ -62,7 +60,7 @@ export default function AdminDashboard() {
           </div>
           <div>
             <p className="text-sm text-gray-500 font-medium">Customers</p>
-            <h3 className="text-2xl font-bold text-gray-900">{customers.length}</h3>
+            <h3 className="text-2xl font-bold text-gray-900">{showCustomers ? customers.length : "—"}</h3>
             <p className="text-xs text-gray-500 mt-1">Total Registered</p>
           </div>
         </div>
@@ -91,7 +89,9 @@ export default function AdminDashboard() {
                 {orders.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-6 py-8 text-center text-gray-500 text-sm">
-                      No orders placed yet.
+                      {loadStatus.orders === "loading" && "Loading orders…"}
+                      {loadStatus.orders === "error" && "Unable to load orders."}
+                      {loadStatus.orders === "ready" && "No orders placed yet."}
                     </td>
                   </tr>
                 ) : (
@@ -141,14 +141,14 @@ export default function AdminDashboard() {
                 href="/admin/orders" 
                 className="w-full flex items-center justify-between p-3 rounded-lg bg-gray-50 hover:bg-brand-gold/10 border border-gray-100 text-sm font-medium text-gray-800 transition-colors"
               >
-                <span>📦 Manage Orders ({orders.length})</span>
+                <span>📦 Manage Orders ({showOrders ? orders.length : "—"})</span>
                 <span className="text-xs text-brand-gold font-bold">&rarr;</span>
               </Link>
               <Link 
                 href="/admin/customers" 
                 className="w-full flex items-center justify-between p-3 rounded-lg bg-gray-50 hover:bg-brand-gold/10 border border-gray-100 text-sm font-medium text-gray-800 transition-colors"
               >
-                <span>👥 Customer Directory ({customers.length})</span>
+                <span>👥 Customer Directory ({showCustomers ? customers.length : "—"})</span>
                 <span className="text-xs text-brand-gold font-bold">&rarr;</span>
               </Link>
             </div>

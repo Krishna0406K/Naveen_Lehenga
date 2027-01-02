@@ -1,11 +1,12 @@
 "use client";
 
-import { Users, Search } from "lucide-react";
+import { Search } from "lucide-react";
 
 import { useAdmin } from "@/context/AdminContext";
 
 export default function AdminCustomers() {
-  const { customers } = useAdmin();
+  const { customers, orders, loadStatus } = useAdmin();
+  const orderTotalsAvailable = loadStatus.orders === "ready" || orders.length > 0;
 
   return (
     <div className="space-y-6 pb-20">
@@ -38,6 +39,15 @@ export default function AdminCustomers() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 text-sm">
+              {customers.length === 0 && (
+                <tr>
+                  <td colSpan={6} role="status" className="p-8 text-center text-gray-500">
+                    {loadStatus.customers === "loading" && "Loading customers…"}
+                    {loadStatus.customers === "error" && "Unable to load customers."}
+                    {loadStatus.customers === "ready" && "No customers found."}
+                  </td>
+                </tr>
+              )}
               {customers.map((c) => (
                 <tr key={c.id} className="hover:bg-gray-50 transition-colors">
                   <td className="px-6 py-4">
@@ -55,9 +65,9 @@ export default function AdminCustomers() {
                     <div className="text-gray-900">{c.email}</div>
                     <div className="text-xs text-gray-500">{c.phone}</div>
                   </td>
-                  <td className="px-6 py-4 text-center font-bold text-gray-900">{c.orders}</td>
-                  <td className="px-6 py-4 font-bold text-gray-900">Rs. {c.spent.toLocaleString('en-IN')}</td>
-                  <td className="px-6 py-4 text-gray-500">{c.lastOrder}</td>
+                  <td className="px-6 py-4 text-center font-bold text-gray-900">{orderTotalsAvailable ? c.orders : "—"}</td>
+                  <td className="px-6 py-4 font-bold text-gray-900">{orderTotalsAvailable ? `Rs. ${c.spent.toLocaleString('en-IN')}` : '—'}</td>
+                  <td className="px-6 py-4 text-gray-500">{orderTotalsAvailable ? c.lastOrder : "—"}</td>
                   <td className="px-6 py-4 text-right">
                     <button className="px-3 py-1.5 text-xs border border-gray-200 rounded text-gray-600 hover:bg-gray-50 hover:text-brand-dark transition-colors font-medium">
                       View Profile

@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useContext, useState, ReactNode, useEffect, useCallback } from "react";
+import { createContext, useContext, useState, ReactNode, useEffect, useCallback, useMemo, useRef } from "react";
+import { usePathname } from "next/navigation";
 import { adminApi } from "@/lib/api";
 
 export type Product = {
@@ -56,6 +57,11 @@ export type Customer = {
   lastOrder: string;
 };
 
+type Resource = "products" | "orders" | "customers";
+type LoadStatus = "loading" | "ready" | "error";
+
+const REFRESH_INTERVAL_MS = 30_000;
+
 type AdminContextType = {
   products: Product[];
   addProduct: (product: Product) => Promise<void>;
@@ -66,9 +72,7 @@ type AdminContextType = {
   updateOrderStatus: (id: string, newStatus: string) => Promise<void>;
   customers: Customer[];
   addCustomer: (customer: Customer) => Promise<void>;
-  refreshFromStorage: () => Promise<void>;
-  isLoading: boolean;
-  error: string | null;
+  loadStatus: Record<Resource, LoadStatus>;
 };
 
 const AdminContext = createContext<AdminContextType | undefined>(undefined);
@@ -164,7 +168,7 @@ function mapBackendOrder(o: any): Order {
 }
 
 function mergeOrderItemImages(localItems: OrderItem[] | undefined, savedItems: OrderItem[] | undefined) {
-  if (!localItems?.length) return savedItems;
+  if (!Array.isArray(localItems) || localItems.length === 0) return savedItems;
   const savedByProduct = new Map(
     savedItems?.filter(item => (item.productId ?? item.id) != null)
       .map(item => [String(item.productId ?? item.id), item]),
@@ -179,7 +183,7 @@ function mergeOrderItemImages(localItems: OrderItem[] | undefined, savedItems: O
   });
 }
 
-function mapBackendCustomer(u: any, ordersList: Order[] = []): Customer {
+function mapBackendCustomer(u: BackendCustomer, ordersList: Order[]): Customer {
   const cleanPhone = (u.phone || "").replace(/^\+/, "");
   const userOrders = ordersList.filter(o => 
     (o.phone && o.phone.replace(/^\+/, "").includes(cleanPhone)) ||
@@ -202,134 +206,183 @@ function mapBackendCustomer(u: any, ordersList: Order[] = []): Customer {
   };
 }
 
+function mergeStoredOrders(backendOrders: Order[]) {
+  const loadedOrders = [...backendOrders];
+  // Older browser-local admin orders may only have photos in the checkout copy.
+  const checkoutItemsByOrder = new Map<string, OrderItem[]>();
+  try {
+    const checkoutOrders = JSON.parse(localStorage.getItem("user_orders") || "[]") as Pick<Order, "id" | "items">[];
+    for (const order of checkoutOrders) {
+      if (order.id && Array.isArray(order.items)) {
+        checkoutItemsByOrder.set(String(order.id).replace(/^#/, '').trim(), order.items);
+      }
+    }
+  } catch {}
+
+  // Also merge any offline/local fallback orders from localStorage
+  try {
+    const localOrders = JSON.parse(localStorage.getItem("admin_orders") || "[]");
+    localOrders.forEach((lo: any) => {
+      const cleanLoId = String(lo.id || '').replace(/^#/, '').trim();
+      if (cleanLoId) {
+        const localItems = mergeOrderItemImages(lo.items, checkoutItemsByOrder.get(cleanLoId));
+        const existingIdx = loadedOrders.findIndex(o => o.id === cleanLoId);
+        if (existingIdx >= 0) {
+          const existingOrder = loadedOrders[existingIdx];
+          const hasTimeInLo = lo.date && lo.date.includes(":");
+          const dateToUse = hasTimeInLo ? lo.date : (existingOrder.date || lo.date);
+          const tsToUse = lo.timestamp || existingOrder.timestamp || (lo.date ? new Date(lo.date).getTime() : Date.now());
+
+          loadedOrders[existingIdx] = {
+            ...existingOrder,
+            ...lo,
+            id: cleanLoId,
+            items: mergeOrderItemImages(localItems, existingOrder.items),
+            status: lo.status || existingOrder.status,
+            timestamp: tsToUse,
+            date: dateToUse
+          };
+        } else {
+          let ts = lo.timestamp;
+        const dateStr = lo.date;
+          if (!ts && dateStr) {
+            const parsed = new Date(dateStr).getTime();
+            if (!isNaN(parsed)) ts = parsed;
+          }
+          if (!ts) ts = Date.now();
+
+          loadedOrders.push({
+            ...lo,
+            id: cleanLoId,
+            items: localItems,
+            timestamp: ts,
+            date: dateStr || new Date(ts).toLocaleString("en-IN", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: true
+            })
+          });
+        }
+      }
+    });
+  } catch {}
+
+  // SORT ORDERS: Newest orders first (highest timestamp at index 0)
+  loadedOrders.sort((a, b) => {
+    const tA = Number(a.timestamp) || (a.date ? new Date(a.date).getTime() : 0);
+    const tB = Number(b.timestamp) || (b.date ? new Date(b.date).getTime() : 0);
+    return tB - tA;
+  });
+  return loadedOrders;
+}
+
+type BackendCustomer = {
+  id?: string;
+  _id?: string;
+  name?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  addresses?: { addressLine1?: string; city?: string; state?: string }[];
+};
+
 export function AdminProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  if (pathname === "/admin/login") return <>{children}</>;
+  return <AdminDataProvider pathname={pathname}>{children}</AdminDataProvider>;
+}
+
+function AdminDataProvider({ children, pathname }: { children: ReactNode; pathname: string }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const [users, setUsers] = useState<BackendCustomer[]>([]);
+  const [addedCustomers, setAddedCustomers] = useState<Customer[]>([]);
+  const [loadStatus, setLoadStatus] = useState<Record<Resource, LoadStatus>>({
+    products: "loading",
+    orders: "loading",
+    customers: "loading",
+  });
+  const inFlight = useRef<Partial<Record<Resource, Promise<void>>>>({});
+  const lastLoaded = useRef<Partial<Record<Resource, number>>>({});
 
-  const loadData = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const [prodsRes, ordersRes, usersRes] = await Promise.allSettled([
-        adminApi.getProducts({ limit: 50 }),
-        adminApi.getOrders({ limit: 50 }),
-        adminApi.getUsers({ limit: 50 })
-      ]);
-
-      let loadedOrders: Order[] = [];
-      if (ordersRes.status === "fulfilled" && ordersRes.value?.orders) {
-        loadedOrders = ordersRes.value.orders.map(mapBackendOrder);
-      }
-
-      // Older browser-local admin orders may only have photos in the checkout copy.
-      const checkoutItemsByOrder = new Map<string, OrderItem[]>();
-      try {
-        const checkoutOrders = JSON.parse(localStorage.getItem("user_orders") || "[]") as Pick<Order, "id" | "items">[];
-        for (const order of checkoutOrders) {
-          if (order.id && Array.isArray(order.items)) {
-            checkoutItemsByOrder.set(String(order.id).replace(/^#/, '').trim(), order.items);
-          }
-        }
-      } catch {}
-
-      // Also merge any offline/local fallback orders from localStorage
-      try {
-        const localOrders = JSON.parse(localStorage.getItem("admin_orders") || "[]");
-        localOrders.forEach((lo: any) => {
-          const cleanLoId = String(lo.id || '').replace(/^#/, '').trim();
-          if (cleanLoId) {
-            const localItems = mergeOrderItemImages(lo.items, checkoutItemsByOrder.get(cleanLoId));
-            const existingIdx = loadedOrders.findIndex(o => o.id === cleanLoId);
-            if (existingIdx >= 0) {
-              const existingOrder = loadedOrders[existingIdx];
-              const hasTimeInLo = lo.date && lo.date.includes(":");
-              const dateToUse = hasTimeInLo ? lo.date : (existingOrder.date || lo.date);
-              const tsToUse = lo.timestamp || existingOrder.timestamp || (lo.date ? new Date(lo.date).getTime() : Date.now());
-
-              loadedOrders[existingIdx] = {
-                ...existingOrder,
-                ...lo,
-                id: cleanLoId,
-                items: mergeOrderItemImages(localItems, existingOrder.items),
-                status: lo.status || existingOrder.status,
-                timestamp: tsToUse,
-                date: dateToUse
-              };
-            } else {
-              let ts = lo.timestamp;
-              let dateStr = lo.date;
-              if (!ts && dateStr) {
-                const parsed = new Date(dateStr).getTime();
-                if (!isNaN(parsed)) ts = parsed;
-              }
-              if (!ts) ts = Date.now();
-
-              loadedOrders.push({
-                ...lo,
-                id: cleanLoId,
-                items: localItems,
-                timestamp: ts,
-                date: dateStr || new Date(ts).toLocaleString("en-IN", {
-                  day: "2-digit",
-                  month: "short",
-                  year: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  hour12: true
-                })
-              });
-            }
-          }
-        });
-      } catch (e) {}
-
-      // SORT ORDERS: Newest orders first (highest timestamp at index 0)
-      loadedOrders.sort((a, b) => {
-        const tA = Number(a.timestamp) || (a.date ? new Date(a.date).getTime() : 0);
-        const tB = Number(b.timestamp) || (b.date ? new Date(b.date).getTime() : 0);
-        return tB - tA;
-      });
-
-      setOrders(loadedOrders);
-
-      if (prodsRes.status === "fulfilled" && prodsRes.value?.products) {
-        const loadedProducts = prodsRes.value.products.map(mapBackendProduct);
-        setProducts(loadedProducts);
-      }
-
-      if (usersRes.status === "fulfilled" && usersRes.value?.users) {
-        const loadedCustomers = usersRes.value.users.map((u: any) => mapBackendCustomer(u, loadedOrders));
-        setCustomers(loadedCustomers);
-      }
-    } catch (err: any) {
-      console.error("Failed to load real data from backend:", err);
-      setError(err.message || "Failed to connect to backend");
-    } finally {
-      setIsLoading(false);
+  const loadResource = useCallback((resource: Resource, load: (isCurrent: () => boolean) => Promise<void>, force = false) => {
+    const token = localStorage.getItem("naveen_token");
+    if (!token) return Promise.resolve();
+    const running = inFlight.current[resource];
+    if (running) return running;
+    if (!force && Date.now() - (lastLoaded.current[resource] ?? 0) < REFRESH_INTERVAL_MS) {
+      return Promise.resolve();
     }
+    setLoadStatus(previous => previous[resource] === "error"
+      ? { ...previous, [resource]: "loading" }
+      : previous);
+    const isCurrent = () => inFlight.current[resource] === request
+      && localStorage.getItem("naveen_token") === token;
+    const request = load(isCurrent).then(() => {
+      if (!isCurrent()) return;
+      lastLoaded.current[resource] = Date.now();
+      setLoadStatus(previous => ({ ...previous, [resource]: "ready" }));
+    }).catch((error: unknown) => {
+      if (!isCurrent()) return;
+      console.error(`Failed to load admin ${resource}:`, error);
+      setLoadStatus(previous => ({ ...previous, [resource]: "error" }));
+    }).finally(() => {
+      if (inFlight.current[resource] === request) delete inFlight.current[resource];
+    });
+    inFlight.current[resource] = request;
+    return request;
   }, []);
 
-  useEffect(() => {
-    loadData();
+  const loadProducts = useCallback((force = false) => loadResource("products", async isCurrent => {
+    const data = await adminApi.getProducts({ limit: 50 });
+    if (isCurrent()) setProducts(data.products.map(mapBackendProduct));
+  }, force), [loadResource]);
 
-    // Listen to real-time order creation & status updates across tabs
+  const loadOrders = useCallback((force = false) => loadResource("orders", async isCurrent => {
+    if (!lastLoaded.current.orders) setOrders(previous => mergeStoredOrders(previous));
+    const data = await adminApi.getOrders({ limit: 50 });
+    if (isCurrent()) setOrders(mergeStoredOrders(data.orders.map(mapBackendOrder)));
+  }, force), [loadResource]);
+
+  const loadCustomers = useCallback(() => loadResource("customers", async isCurrent => {
+    const data = await adminApi.getUsers({ limit: 50 });
+    if (!isCurrent()) return;
+    setUsers(data.users);
+    setAddedCustomers([]);
+  }), [loadResource]);
+
+  const customers = useMemo(() => [
+    ...addedCustomers,
+    ...users.map(user => mapBackendCustomer(user, orders))
+      .filter(customer => !addedCustomers.some(added => added.phone === customer.phone)),
+  ], [users, orders, addedCustomers]);
+
+  useEffect(() => {
+    void loadProducts();
+    void loadOrders();
+    void loadCustomers();
+  }, [pathname, loadProducts, loadOrders, loadCustomers]);
+
+  useEffect(() => {
     const handleOrderSync = () => {
-      loadData();
+      if (!localStorage.getItem("naveen_token")) return;
+      setOrders(previous => mergeStoredOrders(previous));
+      void loadOrders(true);
     };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('storage', handleOrderSync);
-      window.addEventListener('naveen_order_updated', handleOrderSync);
-    }
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === "admin_orders") handleOrderSync();
+    };
+
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("naveen_order_updated", handleOrderSync);
     return () => {
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('storage', handleOrderSync);
-        window.removeEventListener('naveen_order_updated', handleOrderSync);
-      }
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("naveen_order_updated", handleOrderSync);
     };
-  }, [loadData]);
+  }, [loadOrders]);
 
   const addProduct = async (product: Product) => {
     // Optimistic update
@@ -377,7 +430,8 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         fabric: product.fabric || undefined,
       });
 
-      await loadData();
+      await inFlight.current.products;
+      await loadProducts(true);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('naveen_products_updated'));
       }
@@ -466,7 +520,14 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       }
     } catch (e) {}
 
-    // 5. Notify open tabs and Profile component listeners
+    // Update the database before the order refresh can read its status.
+    try {
+      await adminApi.updateOrderStatus(cleanId, newStatus.toLowerCase());
+    } catch (err) {
+      console.error("Error updating order status on backend:", err);
+    }
+
+    // Notify open tabs and Profile component listeners.
     try {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('storage'));
@@ -475,13 +536,6 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         }));
       }
     } catch (e) {}
-
-    // 6. Update database via backend microservice
-    try {
-      await adminApi.updateOrderStatus(cleanId, newStatus.toLowerCase());
-    } catch (err: any) {
-      console.error("Error updating order status on backend:", err);
-    }
   };
 
   const addOrder = async (order: Order) => {
@@ -489,7 +543,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   };
 
   const addCustomer = async (customer: Customer) => {
-    setCustomers(prev => [customer, ...prev.filter(c => c.phone !== customer.phone)]);
+    setAddedCustomers(prev => [customer, ...prev.filter(c => c.phone !== customer.phone)]);
   };
 
   return (
@@ -504,9 +558,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         updateOrderStatus,
         customers,
         addCustomer,
-        refreshFromStorage: loadData,
-        isLoading,
-        error
+        loadStatus
       }}
     >
       {children}

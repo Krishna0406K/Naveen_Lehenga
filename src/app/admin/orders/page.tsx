@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useAdmin, type Order } from "@/context/AdminContext";
 import { Search, Eye, X, Phone, MapPin, CreditCard, Banknote, ImageOff } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 
 const productImageHosts = new Set(["res.cloudinary.com", "images.unsplash.com"]);
 
@@ -52,16 +52,10 @@ function OrderItemThumbnail({ image, catalogImage, className }: {
 }
 
 export default function AdminOrders() {
-  const { orders, products, updateOrderStatus, refreshFromStorage } = useAdmin();
+  const { orders, products, updateOrderStatus, loadStatus } = useAdmin();
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
-
-  useEffect(() => {
-    if (refreshFromStorage) {
-      refreshFromStorage();
-    }
-  }, [refreshFromStorage]);
 
   const catalogImages = new Map(products.map(product => [String(product.id), product.image]));
 
@@ -114,7 +108,11 @@ export default function AdminOrders() {
 
       {/* Orders Table */}
       <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
-        {filteredOrders.length === 0 ? (
+        {orders.length === 0 && loadStatus.orders !== "ready" ? (
+          <p role="status" className="p-12 text-center text-sm text-gray-500">
+            {loadStatus.orders === "loading" ? "Loading orders…" : "Unable to load orders."}
+          </p>
+        ) : filteredOrders.length === 0 ? (
           <div className="p-12 text-center">
             <h3 className="text-lg font-bold text-gray-900 mb-2">No Orders Found</h3>
             <p className="text-gray-500 text-sm">Customer orders will appear here automatically when placed.</p>

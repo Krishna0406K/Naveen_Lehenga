@@ -2,6 +2,22 @@ const { query, isConnected, memoryStore } = require('../db');
 const env = require('../../config/env');
 const { AppError, ERROR_CODES } = require('@naveen/shared-utils');
 
+async function attachOrderItems(orders) {
+  if (orders.length === 0) return;
+
+  const { rows } = await query(
+    'SELECT * FROM order_items WHERE order_id = ANY($1::varchar[]) ORDER BY created_at, id',
+    [orders.map(order => order.id)]
+  );
+  const itemsByOrder = new Map(orders.map(order => [order.id, []]));
+  for (const item of rows) {
+    itemsByOrder.get(item.order_id).push(item);
+  }
+  for (const order of orders) {
+    order.items = itemsByOrder.get(order.id);
+  }
+}
+
 class OrderRepository {
   async createOrderWithItems(orderData, itemsData) {
     if (isConnected()) {
@@ -110,18 +126,15 @@ class OrderRepository {
 
     if (isConnected()) {
       const offset = (page - 1) * limit;
-      const countRes = await query('SELECT COUNT(*) FROM orders WHERE user_id = $1', [userId]);
+      const [countRes, { rows }] = await Promise.all([
+        query('SELECT COUNT(*) FROM orders WHERE user_id = $1', [userId]),
+        query(
+          'SELECT * FROM orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3',
+          [userId, limit, offset]
+        )
+      ]);
       const total = parseInt(countRes.rows[0].count, 10);
-
-      const { rows } = await query(
-        'SELECT * FROM orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3',
-        [userId, limit, offset]
-      );
-
-      for (const order of rows) {
-        const items = await query('SELECT * FROM order_items WHERE order_id = $1', [order.id]);
-        order.items = items.rows;
-      }
+      await attachOrderItems(rows);
 
       return {
         orders: rows,
@@ -162,22 +175,16 @@ class OrderRepository {
         whereClause = `WHERE status = $${params.length}`;
       }
 
-      const countRes = await query(`SELECT COUNT(*) FROM orders ${whereClause}`, params);
+      const limitOffset = `LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+      const [countRes, { rows }] = await Promise.all([
+        query(`SELECT COUNT(*) FROM orders ${whereClause}`, params),
+        query(
+          `SELECT * FROM orders ${whereClause} ORDER BY created_at DESC ${limitOffset}`,
+          [...params, limit, (page - 1) * limit]
+        )
+      ]);
       const total = parseInt(countRes.rows[0].count, 10);
-
-      params.push(limit);
-      params.push((page - 1) * limit);
-      const limitOffset = `LIMIT $${params.length - 1} OFFSET $${params.length}`;
-
-      const { rows } = await query(
-        `SELECT * FROM orders ${whereClause} ORDER BY created_at DESC ${limitOffset}`,
-        params
-      );
-
-      for (const order of rows) {
-        const items = await query('SELECT * FROM order_items WHERE order_id = $1', [order.id]);
-        order.items = items.rows;
-      }
+      await attachOrderItems(rows);
 
       return {
         orders: rows,
