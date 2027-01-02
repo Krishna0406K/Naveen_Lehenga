@@ -6,13 +6,13 @@ import { Lock, CheckCircle2, Copy, Check, MessageSquare, ArrowRight, CreditCard,
 import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
 import { useState, useEffect } from "react";
-import { orderApi } from "@/lib/api";
+import { orderApi, paymentQrApi } from "@/lib/api";
+import { defaultPaymentQr, type PaymentQr } from "@/lib/paymentQr";
 import QRCode from "qrcode";
 
 const merchantUpiId = process.env.NEXT_PUBLIC_MERCHANT_UPI_ID?.trim() || "";
 const merchantQrUrl = process.env.NEXT_PUBLIC_MERCHANT_UPI_QR_URL?.trim() || "";
 const upiIdPattern = /^[a-z0-9][a-z0-9._-]{1,255}@[a-z0-9][a-z0-9.-]{1,63}$/i;
-const upiAvailable = Boolean(merchantQrUrl || upiIdPattern.test(merchantUpiId));
 const pendingUpiKey = "naveen_pending_upi_order";
 
 type CompletedOrder = {
@@ -42,6 +42,8 @@ type CompletedOrder = {
   }>;
 };
 
+type PendingUpiPayment = { order: CompletedOrder; qr?: PaymentQr };
+
 export default function CheckoutPage() {
   const { cartItems, cartTotal, clearCart } = useCart();
   const { user } = useAuth();
@@ -50,12 +52,24 @@ export default function CheckoutPage() {
   const [completedOrder, setCompletedOrder] = useState<CompletedOrder | null>(null);
   const [copied, setCopied] = useState(false);
   const [showOnlineModal, setShowOnlineModal] = useState(false);
-  const [pendingUpiOrder, setPendingUpiOrder] = useState<CompletedOrder | null>(null);
+  const [pendingUpiPayment, setPendingUpiPayment] = useState<PendingUpiPayment | null>(null);
+  const [merchantQr, setMerchantQr] = useState<PaymentQr | null>(null);
   const [paymentQr, setPaymentQr] = useState("");
   const [paymentError, setPaymentError] = useState("");
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
   const [onlineUpiId, setOnlineUpiId] = useState("");
+  const pendingUpiOrder = pendingUpiPayment?.order;
+  const upiAvailable = Boolean(merchantQr);
+
+  useEffect(() => {
+    let active = true;
+    paymentQrApi.get().then(
+      ({ qr }) => { if (active) setMerchantQr(qr ?? defaultPaymentQr); },
+      () => { if (active) setMerchantQr(null); },
+    );
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     setIsMounted(true);
@@ -72,9 +86,10 @@ export default function CheckoutPage() {
 
       const pending = sessionStorage.getItem(pendingUpiKey);
       if (pending) {
-        const parsed = JSON.parse(pending) as CompletedOrder;
-        if (parsed.id && parsed.paymentMethod === "ONLINE" && parsed.payerUpiId) {
-          setPendingUpiOrder(parsed);
+        const parsed = JSON.parse(pending) as CompletedOrder | PendingUpiPayment;
+        const payment = "order" in parsed ? parsed : { order: parsed };
+        if (payment.order.id && payment.order.paymentMethod === "ONLINE" && payment.order.payerUpiId) {
+          setPendingUpiPayment(payment);
           setShowOnlineModal(true);
           return;
         }
@@ -113,7 +128,13 @@ export default function CheckoutPage() {
   }, []);
 
   useEffect(() => {
-    if (!pendingUpiOrder) return;
+    if (!pendingUpiPayment) return;
+    const { order, qr } = pendingUpiPayment;
+    if (qr) {
+      setPaymentQr(qr.imageUrl);
+      return;
+    }
+    // Resume checkouts created before payment QR uploads were supported.
     if (merchantQrUrl) {
       setPaymentQr(merchantQrUrl);
       return;
@@ -126,10 +147,10 @@ export default function CheckoutPage() {
     const params = new URLSearchParams({
       pa: merchantUpiId,
       pn: "Naveen Lehenga, Suit and Sarees",
-      am: pendingUpiOrder.total.toFixed(2),
+      am: order.total.toFixed(2),
       cu: "INR",
-      tr: pendingUpiOrder.id,
-      tn: `Order ${pendingUpiOrder.id}`,
+      tr: order.id,
+      tn: `Order ${order.id}`,
     });
     let active = true;
     QRCode.toDataURL(`upi://pay?${params}`, { width: 256, margin: 4 }).then(
@@ -137,7 +158,7 @@ export default function CheckoutPage() {
       () => { if (active) setPaymentError("The payment QR could not load. Refresh this page to try again."); },
     );
     return () => { active = false; };
-  }, [pendingUpiOrder]);
+  }, [pendingUpiPayment]);
 
   const handleResetForNewOrder = () => {
     try {
@@ -433,13 +454,25 @@ export default function CheckoutPage() {
       return;
     }
 
-    const order = await prepareOrder("ONLINE", payerUpiId);
-    if (!order) return;
-    setPendingUpiOrder(order);
+    setIsSubmittingOrder(true);
+    setPaymentError("");
     try {
-      sessionStorage.setItem(pendingUpiKey, JSON.stringify(order));
+      const { qr } = await paymentQrApi.get();
+      const currentQr = qr ?? defaultPaymentQr;
+      const order = await prepareOrder("ONLINE", payerUpiId);
+      if (!order) return;
+      const payment = { order, qr: currentQr };
+      setPendingUpiPayment(payment);
+      try {
+        sessionStorage.setItem(pendingUpiKey, JSON.stringify(payment));
+      } catch (error) {
+        console.warn("Could not save the pending UPI order in this tab:", error);
+      }
     } catch (error) {
-      console.warn("Could not save the pending UPI order in this tab:", error);
+      console.warn("Could not load the current payment QR:", error);
+      setPaymentError("The store’s payment QR is temporarily unavailable. Please try again before paying.");
+    } finally {
+      setIsSubmittingOrder(false);
     }
   };
 
@@ -447,7 +480,7 @@ export default function CheckoutPage() {
     if (!pendingUpiOrder || !paymentQr) return;
     completeOrder(pendingUpiOrder);
     setShowOnlineModal(false);
-    setPendingUpiOrder(null);
+    setPendingUpiPayment(null);
     setPaymentQr("");
     setOnlineUpiId("");
   };
@@ -500,6 +533,9 @@ export default function CheckoutPage() {
                 <span className="font-bold text-brand-gold text-lg">₹{(pendingUpiOrder?.total ?? total).toLocaleString('en-IN')}</span>
               </div>
               <p className="text-[11px] text-gray-400">Merchant: Naveen Lehenga, Suit and Sarees</p>
+              {pendingUpiPayment?.qr && (
+                <p className="mt-1 text-xs text-gray-300">UPI recipient: {pendingUpiPayment.qr.payeeName}</p>
+              )}
             </div>
 
             {paymentError && <p role="alert" className="mb-4 text-sm text-red-300">{paymentError}</p>}
@@ -521,7 +557,7 @@ export default function CheckoutPage() {
                       className="mx-auto h-auto w-56 rounded-lg bg-white"
                     />
                     <p className="text-sm text-gray-300">
-                      Scan with your UPI app and check the recipient and amount before paying. After you pay, tap Done Payment to send your order details for confirmation.
+                      Scan with your UPI app and enter exactly ₹{pendingUpiOrder.total.toLocaleString("en-IN")}. Check the recipient before paying. After you pay, tap Done Payment to send your order details for confirmation.
                     </p>
                   </>
                 ) : !paymentError && <p role="status" className="text-sm">Loading payment QR…</p>}

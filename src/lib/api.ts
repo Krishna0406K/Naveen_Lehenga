@@ -3,8 +3,10 @@
  * Communicates with independent backend microservices with automatic fallback.
  */
 
+import type { PaymentQr } from "./paymentQr";
+
 const API_CONFIG = {
-  USER_SERVICE: process.env.NEXT_PUBLIC_USER_SERVICE_URL || 'http://localhost:5001',
+  USER_SERVICE: (process.env.NEXT_PUBLIC_USER_SERVICE_URL || 'http://localhost:5001').replace(/\/+$/, ''),
   PRODUCT_SERVICE: process.env.NEXT_PUBLIC_PRODUCT_SERVICE_URL || 'http://localhost:5002',
   ORDER_SERVICE: (process.env.NEXT_PUBLIC_ORDER_SERVICE_URL || 'http://localhost:5003').replace(/\/+$/, ''),
   PAYMENT_SERVICE: process.env.NEXT_PUBLIC_PAYMENT_SERVICE_URL || 'http://localhost:5004',
@@ -178,6 +180,18 @@ export const orderApi = {
 };
 
 // 4. Payment API
+export const paymentQrApi = {
+  get: () => fetchJson<{ qr: PaymentQr | null }>(`${API_CONFIG.USER_SERVICE}/api/v1/payment-qr`, { cache: 'no-store' }),
+  preview: (imageUrl: string) => fetchJson<{ qr: PaymentQr }>(`${API_CONFIG.USER_SERVICE}/api/v1/payment-qr/preview`, {
+    method: 'POST',
+    body: JSON.stringify({ imageUrl }),
+  }),
+  replace: (imageUrl: string) => fetchJson<{ qr: PaymentQr }>(`${API_CONFIG.USER_SERVICE}/api/v1/payment-qr`, {
+    method: 'PUT',
+    body: JSON.stringify({ imageUrl }),
+  }),
+};
+
 export const paymentApi = {
   createSession: async (sessionPayload: {
     orderId: string;

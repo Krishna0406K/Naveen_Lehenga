@@ -6,6 +6,7 @@ import { AlertTriangle, CheckCircle2, Loader2, ShieldCheck, Trash2, Mail } from 
 import { adminApi } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { clearAdminActivity } from "../AdminAuthGuard";
+import PaymentQrSettings from "./PaymentQrSettings";
 
 export default function AdminSettings() {
   const router = useRouter();
@@ -285,6 +286,8 @@ export default function AdminSettings() {
           )}
         </div>
       </div>
+
+      <PaymentQrSettings />
 
       {/* Store Information */}
       <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
