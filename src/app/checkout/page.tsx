@@ -292,7 +292,7 @@ export default function CheckoutPage() {
         quantity: Number(item.quantity) || 1,
         size: item.size || "Free Size",
         blouseOption: item.blouseOption || "unstitched",
-        image: item.image || "https://res.cloudinary.com/dsqjawcbo/image/upload/f_auto,q_auto,w_600/v1790925782/kons56irc4d6twwt3808.jpg"
+        image: item.image || ""
       }));
 
       const res = await orderApi.createOrder({
@@ -382,6 +382,7 @@ export default function CheckoutPage() {
           name: it.name,
           price: it.price,
           quantity: it.quantity,
+          image: it.image,
           size: it.size,
           color: it.color,
           blouseOption: it.blouseOption

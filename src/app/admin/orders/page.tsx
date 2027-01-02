@@ -1,11 +1,58 @@
 "use client";
 
-import { useAdmin, Order } from "@/context/AdminContext";
-import { Search, Eye, X, Phone, MapPin, CreditCard, Banknote, Calendar, CheckCircle2 } from "lucide-react";
+import Image from "next/image";
+import { useAdmin, type Order } from "@/context/AdminContext";
+import { Search, Eye, X, Phone, MapPin, CreditCard, Banknote, ImageOff } from "lucide-react";
 import { useState, useEffect } from "react";
 
+const productImageHosts = new Set(["res.cloudinary.com", "images.unsplash.com"]);
+
+function getImageSource(source?: string) {
+  const value = source?.trim();
+  if (!value) return undefined;
+  if (/^\/(?:[\w.-]+\/)*[\w.-]+\.(?:avif|gif|jpe?g|png|webp)(?:\?|$)/i.test(value)) {
+    return value;
+  }
+
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && !url.port && !url.username && !url.password && productImageHosts.has(url.hostname)) {
+      return url.href;
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+function OrderItemThumbnail({ image, catalogImage, className }: {
+  image?: string;
+  catalogImage?: string;
+  className: string;
+}) {
+  const [failedSources, setFailedSources] = useState<string[]>([]);
+  const source = [getImageSource(image), getImageSource(catalogImage)]
+    .find(value => value && !failedSources.includes(value));
+
+  return (
+    <span className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-gray-200 bg-gray-100 ${className}`}>
+      {source ? (
+        <Image
+          src={source}
+          alt=""
+          fill
+          sizes="64px"
+          className="object-cover"
+          onError={() => setFailedSources(previous => [...previous, source])}
+        />
+      ) : (
+        <ImageOff role="img" aria-label="Product image unavailable" className="h-4 w-4 text-gray-400" />
+      )}
+    </span>
+  );
+}
+
 export default function AdminOrders() {
-  const { orders, updateOrderStatus, refreshFromStorage } = useAdmin();
+  const { orders, products, updateOrderStatus, refreshFromStorage } = useAdmin();
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -14,7 +61,9 @@ export default function AdminOrders() {
     if (refreshFromStorage) {
       refreshFromStorage();
     }
-  }, []);
+  }, [refreshFromStorage]);
+
+  const catalogImages = new Map(products.map(product => [String(product.id), product.image]));
 
   const filteredOrders = orders.filter(o => {
     const matchesSearch = 
@@ -72,10 +121,11 @@ export default function AdminOrders() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[850px]">
+            <table className="w-full text-left border-collapse min-w-[980px]">
               <thead>
                 <tr className="bg-gray-50 text-gray-500 text-xs uppercase tracking-wider border-b border-gray-100">
                   <th className="px-6 py-3 font-semibold">Order ID</th>
+                  <th className="px-6 py-3 font-semibold">Products</th>
                   <th className="px-6 py-3 font-semibold">Date &amp; Time</th>
                   <th className="px-6 py-3 font-semibold">Customer</th>
                   <th className="px-6 py-3 font-semibold">Payment</th>
@@ -85,13 +135,27 @@ export default function AdminOrders() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 text-sm">
-                {filteredOrders.map((order) => (
-                  <tr key={order.id} className="hover:bg-gray-50/70 transition-colors">
+                {filteredOrders.map((order) => {
+                  const firstItem = order.items?.[0];
+                  const moreItems = (order.items?.length ?? 1) - 1;
+                  return <tr key={order.id} className="hover:bg-gray-50/70 transition-colors">
                     <td className="px-6 py-4 font-bold text-gray-900 font-mono text-xs">{order.id}</td>
+                    <td className="px-6 py-4">
+                      <div className="flex min-w-36 items-center gap-3">
+                        <OrderItemThumbnail
+                          image={firstItem?.image}
+                          catalogImage={catalogImages.get(String(firstItem?.productId || firstItem?.id || ""))}
+                          className="h-12 w-11"
+                        />
+                        <div className="min-w-0 max-w-48">
+                          <p className="line-clamp-2 text-xs font-semibold text-gray-900">{firstItem?.name || order.product}</p>
+                          {moreItems > 0 && <p className="mt-0.5 text-[11px] text-gray-500">+{moreItems} more</p>}
+                        </div>
+                      </div>
+                    </td>
                     <td className="px-6 py-4 text-gray-500 text-xs whitespace-nowrap">{order.date}</td>
                     <td className="px-6 py-4">
                       <div className="font-medium text-gray-900">{order.customer}</div>
-                      <div className="text-xs text-gray-500 line-clamp-1">{order.product}</div>
                       {order.phone && <div className="text-[11px] text-gray-400 font-mono mt-0.5">{order.phone}</div>}
                     </td>
                     <td className="px-6 py-4">
@@ -134,8 +198,8 @@ export default function AdminOrders() {
                         Details
                       </button>
                     </td>
-                  </tr>
-                ))}
+                  </tr>;
+                })}
               </tbody>
             </table>
           </div>
@@ -145,7 +209,7 @@ export default function AdminOrders() {
       {/* Order Details Modal */}
       {selectedOrder && (
         <div className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl relative animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 shadow-2xl relative animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-4 border-b border-gray-100 mb-4">
               <div>
                 <h3 className="font-bold text-gray-900 text-lg flex items-center gap-2">
@@ -201,16 +265,26 @@ export default function AdminOrders() {
               {selectedOrder.items && selectedOrder.items.length > 0 && (
                 <div>
                   <h4 className="text-xs font-bold uppercase text-gray-400 tracking-wider mb-2">Items Ordered</h4>
-                  <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                     {selectedOrder.items.map((item, i) => (
-                      <div key={i} className="flex justify-between items-center text-xs p-2 bg-gray-50 rounded-lg">
-                        <div>
-                          <p className="font-medium text-gray-900">{item.name}</p>
-                          <p className="text-[10px] text-gray-500">
-                            ID: {item.id} {item.size ? `• Size: ${item.size}` : ''} {item.blouseOption ? `• Blouse: ${item.blouseOption}` : ''}
-                          </p>
+                      <div key={i} className="flex items-center justify-between gap-3 rounded-lg bg-gray-50 p-2 text-xs">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <OrderItemThumbnail
+                            image={item.image}
+                            catalogImage={catalogImages.get(String(item.productId || item.id || ""))}
+                            className="h-16 w-14"
+                          />
+                          <div className="min-w-0">
+                            <p className="break-words font-medium text-gray-900">{item.name}</p>
+                            <p className="break-words text-[10px] text-gray-500">
+                              {(item.productId || item.id) && `ID: ${item.productId || item.id}`}
+                              {item.size && ` • Size: ${item.size}`}
+                              {item.color && ` • Color: ${item.color}`}
+                              {item.blouseOption && ` • Blouse: ${item.blouseOption}`}
+                            </p>
+                          </div>
                         </div>
-                        <div className="text-right">
+                        <div className="shrink-0 text-right">
                           <span className="text-gray-400">{item.quantity} × </span>
                           <span className="font-bold text-gray-900">₹{item.price.toLocaleString('en-IN')}</span>
                         </div>

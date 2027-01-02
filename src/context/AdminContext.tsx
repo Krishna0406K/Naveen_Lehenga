@@ -17,6 +17,19 @@ export type Product = {
   fabric?: string;
 };
 
+type OrderItem = {
+  id?: string;
+  productId?: string;
+  name: string;
+  price: number;
+  quantity: number;
+  size?: string;
+  color?: string;
+  blouseOption?: string;
+  image?: string;
+  category?: string;
+};
+
 export type Order = {
   id: string;
   customer: string;
@@ -29,17 +42,7 @@ export type Order = {
   email?: string;
   address?: string;
   paymentMethod?: string;
-  items?: Array<{
-    id?: string;
-    name: string;
-    price: number;
-    quantity: number;
-    size?: string;
-    color?: string;
-    blouseOption?: string;
-    image?: string;
-    category?: string;
-  }>;
+  items?: OrderItem[];
 };
 
 export type Customer = {
@@ -147,6 +150,7 @@ function mapBackendOrder(o: any): Order {
     paymentMethod: (o.payment_method || o.paymentMethod || "COD").toUpperCase(),
     items: (o.items || []).map((it: any) => ({
       id: it.id || it.product_id,
+      productId: it.product_id || it.productId,
       name: it.title || it.name || "Item",
       price: parseFloat(it.price || 0),
       quantity: Number(it.quantity) || 1,
@@ -157,6 +161,22 @@ function mapBackendOrder(o: any): Order {
       category: it.category || ""
     }))
   };
+}
+
+function mergeOrderItemImages(localItems: OrderItem[] | undefined, savedItems: OrderItem[] | undefined) {
+  if (!localItems?.length) return savedItems;
+  const savedByProduct = new Map(
+    savedItems?.filter(item => (item.productId ?? item.id) != null)
+      .map(item => [String(item.productId ?? item.id), item]),
+  );
+  return localItems.map(item => {
+    const saved = savedByProduct.get(String(item.productId ?? item.id));
+    return {
+      ...item,
+      productId: saved?.productId || item.productId,
+      image: item.image || saved?.image,
+    };
+  });
 }
 
 function mapBackendCustomer(u: any, ordersList: Order[] = []): Customer {
@@ -204,12 +224,24 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         loadedOrders = ordersRes.value.orders.map(mapBackendOrder);
       }
 
+      // Older browser-local admin orders may only have photos in the checkout copy.
+      const checkoutItemsByOrder = new Map<string, OrderItem[]>();
+      try {
+        const checkoutOrders = JSON.parse(localStorage.getItem("user_orders") || "[]") as Pick<Order, "id" | "items">[];
+        for (const order of checkoutOrders) {
+          if (order.id && Array.isArray(order.items)) {
+            checkoutItemsByOrder.set(String(order.id).replace(/^#/, '').trim(), order.items);
+          }
+        }
+      } catch {}
+
       // Also merge any offline/local fallback orders from localStorage
       try {
         const localOrders = JSON.parse(localStorage.getItem("admin_orders") || "[]");
         localOrders.forEach((lo: any) => {
           const cleanLoId = String(lo.id || '').replace(/^#/, '').trim();
           if (cleanLoId) {
+            const localItems = mergeOrderItemImages(lo.items, checkoutItemsByOrder.get(cleanLoId));
             const existingIdx = loadedOrders.findIndex(o => o.id === cleanLoId);
             if (existingIdx >= 0) {
               const existingOrder = loadedOrders[existingIdx];
@@ -221,6 +253,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
                 ...existingOrder,
                 ...lo,
                 id: cleanLoId,
+                items: mergeOrderItemImages(localItems, existingOrder.items),
                 status: lo.status || existingOrder.status,
                 timestamp: tsToUse,
                 date: dateToUse
@@ -237,6 +270,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
               loadedOrders.push({
                 ...lo,
                 id: cleanLoId,
+                items: localItems,
                 timestamp: ts,
                 date: dateStr || new Date(ts).toLocaleString("en-IN", {
                   day: "2-digit",
